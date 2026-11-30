@@ -58,7 +58,8 @@ def connector_settings() -> dict[str, Any]:
         "ENFORCE_ENTITLEMENT": True,
         "BACKCHANNEL_LOGOUT": settings.WORKEASY360_BACKCHANNEL_LOGOUT,
         "API_PATH_PREFIXES": ("/api/",),
-        "PUBLIC_PATHS": (),
+        # The compatibility document's /api/v1/ address (sso/urls.py): public, as /.well-known/ is.
+        "PUBLIC_PATHS": ("/api/v1/auth/workeasy360/compatibility-document/",),
         "LOGIN_URL": "/login",
         "LOGIN_REDIRECT_URL": "/dashboard",
         "LOGOUT_REDIRECT_URL": "/login",

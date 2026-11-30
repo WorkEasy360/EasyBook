@@ -327,6 +327,7 @@ describe("proxy: someone opens EasyBook directly (SSO-only, integration guide §
         "/api/health",
         "/_next/static/chunks/app.js",
         "/favicon.ico",
+        "/.well-known/workeasy360-sso",
       ]) {
         expect(matcher.test(path), path).toBe(false);
       }

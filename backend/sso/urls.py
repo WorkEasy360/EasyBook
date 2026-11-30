@@ -19,6 +19,15 @@ urlpatterns = [
     # only prefix the production edge routes to Django (infrastructure/terraform/alb.tf), on the redirect
     # URI's origin, as Workeasy360 requires. Registered there as the integration's back-channel logout URI:
     # https://<EasyBook host>/api/v1/auth/workeasy360/backchannel-logout/ (`manage.py w360sso_manifest`).
+    # The compatibility document (/.well-known/workeasy360-sso, config/urls.py) again under /api/v1/: the
+    # production edge sends only /api/v1/* to Django, so the web app's /.well-known/workeasy360-sso route
+    # relays it from here (frontend/src/app/.well-known/workeasy360-sso/route.ts). Public, like the original
+    # (WORKEASY360_SSO["PUBLIC_PATHS"]); nothing in it is secret.
+    path(
+        "auth/workeasy360/compatibility-document/",
+        connector_views.compatibility_document,
+        name="auth-workeasy360-compatibility-document",
+    ),
     namespaced(
         path(
             "auth/workeasy360/backchannel-logout/",

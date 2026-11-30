@@ -71,3 +71,20 @@ class CompatibilityDocumentTests(SignInTestCase):
             self.assertEqual(
                 self.client.get(DOCUMENT).json()["launch_url"], "https://book.workeasy360.test/dashboard"
             )
+
+
+class CompatibilityDocumentApiAddressTests(SignInTestCase):
+    """The same document under /api/v1/, which the production edge routes to Django; the web app's
+    /.well-known/workeasy360-sso relays it."""
+
+    API_DOCUMENT = "/api/v1/auth/workeasy360/compatibility-document/"
+
+    def test_it_is_the_same_document(self):
+        self.assertEqual(self.client.get(self.API_DOCUMENT).json(), self.client.get(DOCUMENT).json())
+
+    def test_it_is_public_even_when_sso_only(self):
+        with override_settings(WORKEASY360_SSO_ONLY=True):
+            response = self.client.get(self.API_DOCUMENT, {"challenge": "d" * 43})
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIn("proof", response.json())
+        self.assertIn("no-store", response["Cache-Control"])

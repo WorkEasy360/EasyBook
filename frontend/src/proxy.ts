@@ -233,6 +233,8 @@ export const config = {
      * more precise than this path's expiry guess, and /api/auth must stay
      * reachable while signed out.
      */
-    "/((?!_next/static|_next/image|favicon.ico|api/|.*\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    // ... and /.well-known/workeasy360-sso, the public document WorkEasy360's automatic sign-in setup reads
+    // (src/app/.well-known/workeasy360-sso/route.ts): never a page, never a sign-in redirect.
+    "/((?!_next/static|_next/image|favicon.ico|api/|\.well-known/workeasy360-sso$|.*\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };
