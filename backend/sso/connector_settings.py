@@ -11,6 +11,7 @@ Imported by the settings module: no app imports here.
 
 from collections.abc import Iterator, Mapping
 from typing import Any
+from urllib.parse import urlsplit
 
 #: Refusal codes EasyBook's own provisioning rules raise (``sso/provisioning.py``) that the connector's
 #: vocabulary has no word for. The BFF never shows these messages (Django answers it with a code, and
@@ -19,6 +20,18 @@ ERROR_MESSAGES = {
     "email_required": "WorkEasy360 did not share an email address for this account.",
     "provider_misconfigured": "EasyBook cannot complete WorkEasy360 sign-in right now. Contact support.",
 }
+
+
+def launch_url(configured: str, redirect_uri: str) -> str:
+    """Where WorkEasy360's "Sign in to EasyBook" sends a browser: the configured URL, else the redirect URI's
+    origin + "/" (EasyBook's front page, the launch URL WorkEasy360 has registered). Empty while sign-in is not
+    configured."""
+    if configured:
+        return configured
+    parts = urlsplit(redirect_uri or "")
+    if not parts.scheme or not parts.netloc:
+        return ""
+    return f"{parts.scheme}://{parts.netloc}/"
 
 
 def connector_settings() -> dict[str, Any]:
@@ -75,6 +88,9 @@ def connector_settings() -> dict[str, Any]:
         "ERROR_MESSAGES": ERROR_MESSAGES,
         # Celery's "time is up" is not an outage of WorkEasy360, and not the connector's to swallow.
         "PROPAGATE_EXCEPTIONS": ("celery.exceptions.SoftTimeLimitExceeded",),
+        # 0.4.0: /.well-known/workeasy360-sso, for automatic sign-in setup (config/urls.py).
+        "LAUNCH_URL": launch_url(getattr(settings, "WORKEASY360_LAUNCH_URL", ""), settings.WORKEASY360_REDIRECT_URI),
+        "COMPATIBILITY_DOCUMENT": getattr(settings, "WORKEASY360_COMPATIBILITY_DOCUMENT", True),
     }
 
 
