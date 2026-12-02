@@ -1,0 +1,210 @@
+name: Deploy to production
+
+# Manual, approved deployment of one commit of `main` to the WorkEasy360
+# production host (infrastructure/runbooks/deploy.md, "Shared host").
+#
+#   1. verify  — the commit is on main and backend-ci, frontend-ci,
+#                infrastructure-ci and security all succeeded for it; their
+#                `publish` jobs pushed both images to ECR tagged with the SHA.
+#   2. deploy  — waits for a reviewer of the `production` environment, then,
+#                with one-hour OIDC credentials for the deploy role (which may
+#                only run EasyBook's two SSM documents on the shared host, read
+#                EasyBook's images and its deploy log), runs
+#                WE360-Deploy-easybook with digest-pinned images, then checks
+#                the live site. If the new release went live but the site check
+#                fails, it runs WE360-Rollback-easybook (previous release's images
+#                and config; no migrations). If the deploy command itself fails,
+#                it does NOT roll back automatically — the host may still be on
+#                the release before, and "previous" would then be an older one —
+#                it stops and prints the command for an operator to judge.
+#
+# No access key exists anywhere: AWS_DEPLOY_ROLE_ARN trusts only this
+# repository's `production` environment. Nothing here touches other products
+# on the host: the SSM documents are scoped to `--project easybook`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Full commit SHA on main to deploy (default: the current head of main)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+# One production deployment at a time; a queued one never cancels a running one.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Commit is on main and every gate passed
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+        with:
+          fetch-depth: 0
+
+      - name: Resolve the commit
+        id: resolve
+        env:
+          INPUT_SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_SHA" ]; then
+            if ! [[ "$INPUT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::sha must be a full 40-character commit SHA"; exit 1
+            fi
+            SHA="$INPUT_SHA"
+          else
+            SHA="$(git rev-parse origin/main)"
+          fi
+          # Production deploys only commits that reached main through a pull request.
+          if ! git merge-base --is-ancestor "$SHA" origin/main; then
+            echo "::error::$SHA is not on main"; exit 1
+          fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "Deploying $SHA"
+
+      - name: Every workflow succeeded for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.resolve.outputs.sha }}
+        run: |
+          set -euo pipefail
+          failed=0
+          for workflow in backend-ci.yml frontend-ci.yml infrastructure-ci.yml security.yml; do
+            conclusion="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?head_sha=$SHA&event=push&per_page=1" \
+              --jq '.workflow_runs[0].conclusion // "missing"')"
+            echo "$workflow: $conclusion"
+            if [ "$conclusion" != "success" ]; then failed=1; fi
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::every workflow must have succeeded on the push of $SHA to main"; exit 1
+          fi
+
+  deploy:
+    name: Deploy (approval required)
+    needs: verify
+    runs-on: ubuntu-latest
+    # Required reviewers on this environment approve each run. The deploy role
+    # trusts this environment only.
+    environment:
+      name: production
+      url: ${{ vars.EASYBOOK_PUBLIC_URL }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SHA: ${{ needs.verify.outputs.sha }}
+      PUBLIC_URL: ${{ vars.EASYBOOK_PUBLIC_URL }}
+      API_REPOSITORY: ${{ vars.ECR_BACKEND_REPOSITORY }}
+      WEB_REPOSITORY: ${{ vars.ECR_FRONTEND_REPOSITORY }}
+      HOST_TAG: ${{ vars.DEPLOY_HOST_TAG }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Configuration is present
+        env:
+          ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          REGION: ${{ vars.AWS_REGION }}
+        run: |
+          missing=""
+          for name in ROLE REGION PUBLIC_URL API_REPOSITORY WEB_REPOSITORY HOST_TAG; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::missing repository variables for:$missing (see infrastructure/runbooks/deploy.md)"; exit 1
+          fi
+
+      - name: Authenticate to AWS (OIDC, no static keys)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd  # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: easybook-deploy-${{ github.run_id }}
+
+      - name: Resolve image digests and the host
+        id: target
+        run: |
+          set -euo pipefail
+          digest() {
+            aws ecr describe-images --repository-name "${1#*/}" --image-ids imageTag="$SHA" \
+              --query 'imageDetails[0].imageDigest' --output text
+          }
+          API_DIGEST="$(digest "$API_REPOSITORY")"
+          WEB_DIGEST="$(digest "$WEB_REPOSITORY")"
+          for d in "$API_DIGEST" "$WEB_DIGEST"; do
+            [[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no image tagged $SHA (got '$d')"; exit 1; }
+          done
+          INSTANCE="$(aws ec2 describe-instances \
+            --filters "Name=tag:we360:host,Values=$HOST_TAG" Name=instance-state-name,Values=running \
+            --query 'Reservations[].Instances[].InstanceId' --output text)"
+          if ! [[ "$INSTANCE" =~ ^i-[0-9a-f]+$ ]]; then
+            echo "::error::expected exactly one running host tagged we360:host=$HOST_TAG, got '$INSTANCE'"; exit 1
+          fi
+          {
+            echo "images=api=$API_REPOSITORY@$API_DIGEST,web=$WEB_REPOSITORY@$WEB_DIGEST"
+            echo "instance=$INSTANCE"
+          } >> "$GITHUB_OUTPUT"
+          echo "api $API_DIGEST"
+          echo "web $WEB_DIGEST"
+
+      - name: Deploy
+        id: deploy
+        env:
+          IMAGES: ${{ steps.target.outputs.images }}
+          INSTANCE: ${{ steps.target.outputs.instance }}
+        run: |
+          set -euo pipefail
+          PARAMS="$(jq -cn --arg images "$IMAGES" --arg sha "$SHA" '{images: [$images], releaseSha: [$sha]}')"
+          COMMAND_ID="$(aws ssm send-command --document-name WE360-Deploy-easybook \
+            --instance-ids "$INSTANCE" --parameters "$PARAMS" \
+            --comment "EasyBook $SHA (run $GITHUB_RUN_ID)" --query 'Command.CommandId' --output text)"
+          echo "command_id=$COMMAND_ID" >> "$GITHUB_OUTPUT"
+          bash .github/scripts/ssm-wait.sh "$COMMAND_ID" "$INSTANCE" 1900
+
+      - name: Check the live site
+        id: smoke
+        run: |
+          set -uo pipefail
+          check() {
+            for attempt in $(seq 1 12); do
+              status="$(curl -s -o /dev/null -m 15 -w '%{http_code}' "$PUBLIC_URL$1")"
+              [ "$status" = "200" ] && { echo "$1: 200"; return 0; }
+              sleep 10
+            done
+            echo "::error::$1 answered $status"; return 1
+          }
+          check /api/v1/health/live/ && check /api/v1/health/ && check /login
+
+      - name: Deploy command failed — operator decision
+        if: failure() && steps.deploy.outcome == 'failure'
+        env:
+          INSTANCE: ${{ steps.target.outputs.instance }}
+        run: |
+          echo "::error title=Deploy command failed::Not rolled back automatically. Read the output above and the log group /we360/prod/easybook/deploy. Check $PUBLIC_URL/api/v1/health/; if the site is broken, roll back with:"
+          echo "aws ssm send-command --document-name WE360-Rollback-easybook --instance-ids $INSTANCE"
+
+      - name: Roll back
+        # Only when the new release went live and then failed the site check.
+        if: failure() && steps.deploy.outcome == 'success'
+        env:
+          INSTANCE: ${{ steps.target.outputs.instance }}
+        run: |
+          set -euo pipefail
+          echo "::warning title=Rolling back::$SHA failed to deploy or verify; restoring the previous release"
+          COMMAND_ID="$(aws ssm send-command --document-name WE360-Rollback-easybook \
+            --instance-ids "$INSTANCE" --comment "EasyBook rollback from $SHA (run $GITHUB_RUN_ID)" \
+            --query 'Command.CommandId' --output text)"
+          bash .github/scripts/ssm-wait.sh "$COMMAND_ID" "$INSTANCE" 1000
+          curl -fsS -m 15 -o /dev/null "$PUBLIC_URL/api/v1/health/" && echo "previous release is healthy"
