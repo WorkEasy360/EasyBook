@@ -121,6 +121,16 @@ class MethodsAndStartTests(SignInTestCase):
         self.assertNotIn("organization", authorize_params(self.start("not-a-uuid")["authorization_url"]))
         self.assertNotIn("organization", authorize_params(self.start()["authorization_url"]))
 
+    def test_start_forwards_only_the_login_page_prompts(self):
+        for prompt in ("login", "select_account"):
+            response = self.client.post("/api/v1/auth/workeasy360/start/", {"prompt": prompt})
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(authorize_params(response.data["authorization_url"]).get("prompt"), prompt)
+        for prompt in ("none", "consent", "login none", "evil"):
+            response = self.client.post("/api/v1/auth/workeasy360/start/", {"prompt": prompt})
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertNotIn("prompt", authorize_params(response.data["authorization_url"]))
+
     def test_start_without_configuration_is_unavailable(self):
         with override_settings(WORKEASY360_ISSUER=""):
             response = self.client.post("/api/v1/auth/workeasy360/start/", {})

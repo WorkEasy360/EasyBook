@@ -15,7 +15,16 @@ import { ThemeToggle } from "./theme-toggle";
  * with Tab serve a keyboard user better than a half-implemented menu. Escape
  * closes it and puts focus back on the trigger.
  */
-export function UserMenu({ user, signOutOfWorkeasy360 = false }: { user: User; signOutOfWorkeasy360?: boolean }) {
+export function UserMenu({
+  user,
+  roleLabel,
+  signOutOfWorkeasy360 = false,
+}: {
+  user: User;
+  /** The user's role in the active organization, shown under the name. */
+  roleLabel?: string;
+  signOutOfWorkeasy360?: boolean;
+}) {
   const [open, setOpen] = React.useState(false);
   const [signingOut, setSigningOut] = React.useState(false);
   const [signOutFailed, setSignOutFailed] = React.useState(false);
@@ -69,22 +78,26 @@ export function UserMenu({ user, signOutOfWorkeasy360 = false }: { user: User; s
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-controls={panelId}
-        className="flex items-center gap-2 rounded-md p-1 transition-colors hover:bg-ink-100"
+        className="flex items-center gap-2.5 rounded-lg p-1 pr-1.5 transition-colors hover:bg-ink-100"
       >
         <span
           aria-hidden="true"
-          className="flex size-7 shrink-0 items-center justify-center rounded-full bg-brand-100 text-2xs font-semibold text-brand-800"
+          className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-500 to-brand-700 text-xs font-semibold text-white"
         >
           {initialsOf(user)}
         </span>
+        <span aria-hidden="true" className="hidden min-w-0 text-left md:block">
+          <span className="block max-w-40 truncate text-sm font-semibold text-ink-900">{displayName(user)}</span>
+          {roleLabel ? <span className="block truncate text-xs text-ink-500">{roleLabel}</span> : null}
+        </span>
         <span className="sr-only">Account menu for {displayName(user)}</span>
-        <Icons.chevronDown className="size-3.5 text-ink-400" />
+        <Icons.chevronDown className="size-4 text-ink-500" />
       </button>
 
       {open ? (
         <div
           id={panelId}
-          className="absolute right-0 z-40 mt-1 w-56 rounded-md border border-ink-200 bg-white py-1 shadow-overlay"
+          className="absolute right-0 z-40 mt-1 w-60 rounded-lg border border-ink-200 bg-white py-1 shadow-overlay"
         >
           <div className="border-b border-ink-200 px-3 py-2">
             <p className="truncate text-sm font-medium text-ink-900">{displayName(user)}</p>
@@ -92,12 +105,12 @@ export function UserMenu({ user, signOutOfWorkeasy360 = false }: { user: User; s
           </div>
 
           <Link
-            href="/settings"
+            href="/settings/profile"
             onClick={() => setOpen(false)}
             className="flex items-center gap-2 px-3 py-2 text-sm text-ink-800 hover:bg-ink-100"
           >
-            <Icons.settings className="size-4 text-ink-500" />
-            Settings
+            <Icons.users className="size-4 text-ink-500" />
+            My Profile
           </Link>
 
           <div className="border-y border-ink-200 px-3 py-2">

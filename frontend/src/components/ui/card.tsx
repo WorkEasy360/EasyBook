@@ -9,7 +9,7 @@ import { cn } from "@/lib/cn";
 export function Card({ className, ...rest }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("rounded-lg border border-ink-200 bg-white shadow-xs", className)}
+      className={cn("rounded-xl border border-ink-200 bg-white shadow-xs", className)}
       {...rest}
     />
   );

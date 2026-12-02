@@ -4,7 +4,10 @@ CLAUDE.md: don't build a full Reports module yet) — see sales/CLAUDE.md.
 
 from decimal import Decimal
 
-from django.db.models import Sum
+from django.db.models import DecimalField, F, OuterRef, Subquery, Sum, Value
+from django.db.models.functions import Coalesce
+
+_MONEY = DecimalField(max_digits=18, decimal_places=2)
 
 
 def get_fulfilled_quantity(*, sales_order_line) -> Decimal:
@@ -76,3 +79,32 @@ def get_overdue_invoices(*, organization, as_of=None):
 
     as_of = as_of or _datetime.date.today()
     return [invoice for invoice in get_outstanding_invoices(organization=organization) if invoice.due_date < as_of]
+
+
+def annotate_invoice_settlement(queryset):
+    """Adds ``amount_paid``, ``amount_credited`` and ``amount_due`` to an Invoice queryset as SQL
+    subqueries - the SAME definitions as ``get_invoice_amount_paid``/``_credited``/``_due`` above
+    (payment allocations against the invoice; ISSUED credit notes' ``amount_applied_to_invoice``),
+    computed in one query instead of two per invoice. Used by the dashboards; parity with the
+    per-invoice functions is asserted in reports/tests/test_dashboard.py."""
+    from sales.models.credit_note import CreditNote, CreditNoteStatus
+    from sales.models.payment import PaymentAllocation
+
+    paid = (
+        PaymentAllocation.objects.filter(invoice=OuterRef("pk"))
+        .order_by()
+        .values("invoice")
+        .annotate(total=Sum("amount"))
+        .values("total")
+    )
+    credited = (
+        CreditNote.objects.filter(source_invoice=OuterRef("pk"), status=CreditNoteStatus.ISSUED)
+        .order_by()
+        .values("source_invoice")
+        .annotate(total=Sum("amount_applied_to_invoice"))
+        .values("total")
+    )
+    return queryset.annotate(
+        amount_paid=Coalesce(Subquery(paid, output_field=_MONEY), Value(Decimal("0")), output_field=_MONEY),
+        amount_credited=Coalesce(Subquery(credited, output_field=_MONEY), Value(Decimal("0")), output_field=_MONEY),
+    ).annotate(amount_due=F("total") - F("amount_paid") - F("amount_credited"))

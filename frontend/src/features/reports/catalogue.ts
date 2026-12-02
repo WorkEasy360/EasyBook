@@ -33,7 +33,7 @@ export interface ReportGroup {
 export const REPORT_GROUPS: ReportGroup[] = [
   {
     key: "business",
-    label: "Business overview",
+    label: "Business Summary",
     entries: [
       {
         title: "Profit and loss",
@@ -56,9 +56,21 @@ export const REPORT_GROUPS: ReportGroup[] = [
     ],
   },
   {
-    key: "receivables",
-    label: "Receivables",
+    key: "sales",
+    label: "Sales & Collections",
     entries: [
+      {
+        title: "Sales by customer",
+        href: "/reports/sales/by-customer",
+        description: "Who bought the most over a period, before and after tax?",
+        permissions: [PERMISSIONS.VIEW_INVOICES],
+      },
+      {
+        title: "Sales by item",
+        href: "/reports/sales/by-item",
+        description: "Which items and services sold, in what quantity and value?",
+        permissions: [PERMISSIONS.VIEW_INVOICES],
+      },
       {
         title: "Receivables ageing",
         href: "/reports/receivables/ageing",
@@ -86,9 +98,27 @@ export const REPORT_GROUPS: ReportGroup[] = [
     ],
   },
   {
-    key: "payables",
-    label: "Payables",
+    key: "purchases",
+    label: "Purchases & Expenses",
     entries: [
+      {
+        title: "Purchases by vendor",
+        href: "/reports/purchases/by-vendor",
+        description: "Which vendors did the business buy the most from over a period?",
+        permissions: [PERMISSIONS.VIEW_BILLS],
+      },
+      {
+        title: "Purchases by item",
+        href: "/reports/purchases/by-item",
+        description: "Which items were bought, in what quantity and value?",
+        permissions: [PERMISSIONS.VIEW_BILLS],
+      },
+      {
+        title: "Expenses by category",
+        href: "/reports/expenses/by-category",
+        description: "Which expense accounts did recorded expenses go to over a period?",
+        permissions: [PERMISSIONS.VIEW_EXPENSES],
+      },
       {
         title: "Payables ageing",
         href: "/reports/payables/ageing",
@@ -112,48 +142,6 @@ export const REPORT_GROUPS: ReportGroup[] = [
         href: "/reports/payables/overdue-bills",
         description: "Which bills are past their due date and still unpaid?",
         permissions: [PERMISSIONS.VIEW_BILLS],
-      },
-    ],
-  },
-  {
-    key: "sales",
-    label: "Sales",
-    entries: [
-      {
-        title: "Sales by customer",
-        href: "/reports/sales/by-customer",
-        description: "Who bought the most over a period, before and after tax?",
-        permissions: [PERMISSIONS.VIEW_INVOICES],
-      },
-      {
-        title: "Sales by item",
-        href: "/reports/sales/by-item",
-        description: "Which items and services sold, in what quantity and value?",
-        permissions: [PERMISSIONS.VIEW_INVOICES],
-      },
-    ],
-  },
-  {
-    key: "purchases",
-    label: "Purchases & expenses",
-    entries: [
-      {
-        title: "Purchases by vendor",
-        href: "/reports/purchases/by-vendor",
-        description: "Which vendors did the business buy the most from over a period?",
-        permissions: [PERMISSIONS.VIEW_BILLS],
-      },
-      {
-        title: "Purchases by item",
-        href: "/reports/purchases/by-item",
-        description: "Which items were bought, in what quantity and value?",
-        permissions: [PERMISSIONS.VIEW_BILLS],
-      },
-      {
-        title: "Expenses by category",
-        href: "/reports/expenses/by-category",
-        description: "Which expense accounts did recorded expenses go to over a period?",
-        permissions: [PERMISSIONS.VIEW_EXPENSES],
       },
     ],
   },
@@ -195,7 +183,7 @@ export const REPORT_GROUPS: ReportGroup[] = [
   },
   {
     key: "tax",
-    label: "Tax",
+    label: "GST & Tax",
     entries: [
       {
         title: "GST summary",
@@ -224,20 +212,8 @@ export const REPORT_GROUPS: ReportGroup[] = [
     ],
   },
   {
-    key: "projects",
-    label: "Projects",
-    entries: [
-      {
-        title: "Project profitability",
-        href: "/reports/projects/profitability",
-        description: "Which projects earn more than their labour and expense cost?",
-        permissions: [PERMISSIONS.VIEW_ALL_TIMESHEETS],
-      },
-    ],
-  },
-  {
-    key: "accountant",
-    label: "Accountant",
+    key: "accounting",
+    label: "Accounting",
     entries: [
       {
         title: "General ledger",
@@ -256,6 +232,18 @@ export const REPORT_GROUPS: ReportGroup[] = [
         href: "/reports/journals",
         description: "Which journals were posted over a period, by account, source or number?",
         permissions: [PERMISSIONS.VIEW_TRANSACTIONS],
+      },
+    ],
+  },
+  {
+    key: "projects",
+    label: "Projects",
+    entries: [
+      {
+        title: "Project profitability",
+        href: "/reports/projects/profitability",
+        description: "Which projects earn more than their labour and expense cost?",
+        permissions: [PERMISSIONS.VIEW_ALL_TIMESHEETS],
       },
     ],
   },

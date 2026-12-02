@@ -5,6 +5,8 @@ import { AppShell } from "@/components/shell/app-shell";
 import { QueryProvider } from "@/components/providers/query-provider";
 import { OrgProvider } from "@/components/providers/org-provider";
 import { ToastProvider } from "@/components/ui/toast";
+import { PERMISSIONS, ROLE_LABELS, roleHasPermission, type Role } from "@/lib/authz/permissions";
+import { managePlanUrl } from "@/lib/workeasy360-links";
 
 /**
  * Layout for every authenticated route.
@@ -39,6 +41,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <AppShell
             sections={sections}
             user={session.user}
+            roleLabel={session.role ? (ROLE_LABELS[session.role as Role] ?? session.role) : undefined}
+            canUseAssistant={roleHasPermission(session.role, PERMISSIONS.USE_AI_ASSISTANT)}
+            managePlanUrl={managePlanUrl()}
             organizations={session.organizations}
             organization={session.organization}
             signOutOfWorkeasy360={workeasy360SignOut}

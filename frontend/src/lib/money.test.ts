@@ -120,3 +120,28 @@ describe("quantity and percentage", () => {
     expect(formatPercent("2.5")).toBe("2.5%");
   });
 });
+
+describe("chart helpers", () => {
+  it("abbreviates in lakh and crore for en-IN", async () => {
+    const { formatCompactMoney } = await import("./money");
+    expect(formatCompactMoney("1285000.00", { currency: "INR" })).toBe("₹12.9L");
+    expect(formatCompactMoney("12500000", { currency: "INR" })).toBe("₹1.3Cr");
+    expect(formatCompactMoney("58000", { currency: "INR" })).toBe("₹58K");
+    expect(formatCompactMoney("850.40", { currency: "INR" })).toBe("₹850");
+    expect(formatCompactMoney("-24000", { currency: "INR" })).toBe("-₹24K");
+    expect(formatCompactMoney("0", { currency: "INR" })).toBe("₹0");
+  });
+
+  it("abbreviates in thousands, millions and billions elsewhere", async () => {
+    const { formatCompactMoney } = await import("./money");
+    expect(formatCompactMoney("2500000", { currency: "USD", locale: "en-US" })).toBe("$2.5M");
+  });
+
+  it("gives a clamped ratio for geometry", async () => {
+    const { ratio } = await import("./money");
+    expect(ratio("50", "200")).toBe(0.25);
+    expect(ratio("5", "0")).toBe(0);
+    expect(ratio("-5", "10")).toBe(0);
+    expect(ratio("30", "10")).toBe(1);
+  });
+});

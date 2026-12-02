@@ -76,14 +76,23 @@ def _relay(*, binding: str = "", code: str = "", state: str = "") -> HttpRequest
     return request
 
 
-def start(*, organization_id: str = "") -> dict:
+#: The ``prompt`` values the login page may ask for: ``login`` ("Log In to Books" - enter your email and
+#: password at WorkEasy360 Accounts even when a session exists there) and ``select_account`` ("Use another
+#: account"). Anything else is dropped here, before the connector's own normalisation.
+PAGE_PROMPTS = frozenset({"login", "select_account"})
+
+
+def start(*, organization_id: str = "", prompt: str = "") -> dict:
     """The authorization URL to send the browser to, and the ``flow`` the BFF keeps until the callback.
 
     The launcher's ?organization= is forwarded to Workeasy360 only when it is a UUID (the connector drops
-    anything else, and Workeasy360 shows its chooser); the callback then insists the token is for it."""
+    anything else, and Workeasy360 shows its chooser); the callback then insists the token is for it.
+    ``prompt`` is forwarded only when it is one of ``PAGE_PROMPTS``; with ``login`` the connector then
+    requires a fresh ``auth_time`` on the callback."""
     relay = _relay()
+    prompt = prompt if prompt in PAGE_PROMPTS else ""
     try:
-        response = api.begin_sign_in(relay, next_path="", organization=organization_id or None)
+        response = api.begin_sign_in(relay, next_path="", organization=organization_id or None, prompt=prompt)
     except SignInRefused as refusal:
         raise from_refusal(refusal) from None
     binding = response.cookies[binding_cookie_name(relay)].value

@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { callUpstream, decodeJson } from "@/lib/api/upstream";
 import { cookieName } from "@/lib/auth/cookie-names";
 import { cookieSecurity } from "@/lib/auth/session";
-import { SSO_FLOW_MAX_AGE_SECONDS, organizationParam, safePath } from "@/lib/auth/workeasy360";
+import { SSO_FLOW_MAX_AGE_SECONDS, organizationParam, promptParam, safePath } from "@/lib/auth/workeasy360";
 import { redirectToPath } from "@/lib/redirect";
 import { clientIpFromHeaders } from "@/lib/security/client-ip";
 
@@ -26,6 +26,7 @@ export async function GET(request: Request): Promise<NextResponse> {
   const url = new URL(request.url);
   const organization = organizationParam(url.searchParams.get("organization"));
   const next = safePath(url.searchParams.get("next"));
+  const prompt = promptParam(url.searchParams.get("prompt"));
 
   let started: StartResponse | null = null;
   try {
@@ -33,7 +34,7 @@ export async function GET(request: Request): Promise<NextResponse> {
       path: "/auth/workeasy360/start/",
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ organization }),
+      body: JSON.stringify(prompt ? { organization, prompt } : { organization }),
       clientIp: clientIpFromHeaders(request.headers),
     });
     if (upstream.status === 200) started = decodeJson(upstream) as StartResponse | null;

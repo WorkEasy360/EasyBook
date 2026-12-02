@@ -189,6 +189,16 @@ use `bg-scrim`, not `bg-ink-950/40`; shadows cannot be themed at runtime
 - Status/label maps for every module live in `components/ui/status-badge.tsx`,
   transcribed from backend TextChoices.
 
+## DASHBOARDS
+
+Home (`/dashboard`), Sales (`/sales`) and Purchases (`/purchases`) each make ONE
+request to `reports/dashboard/*` (backend/reports/CLAUDE.md) and add nothing up.
+Building blocks: `features/dashboard/` — `period.ts` (URL date filter),
+`widgets.tsx` (KpiCard, Panel, Donut), `trend-chart.tsx` (SVG; `ratio()` is
+geometry only), `links.ts`. A `null` panel means the role cannot read its
+source: hide it, never show zeros. Notifications, Help, plan name/validity and
+the invoice-template checklist step have no API and are not rendered.
+
 ## API CONTRACT
 
 - Pagination: `{count, next, previous, results}`, `?page=`, `?page_size=`

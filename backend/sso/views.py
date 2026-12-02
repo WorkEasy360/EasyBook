@@ -97,9 +97,16 @@ class Workeasy360StartView(APIView):
     def post(self, request):
         if not is_configured():
             raise SignInUnavailable()
-        organization = request.data.get("organization") if isinstance(request.data, dict) else ""
+        data = request.data if isinstance(request.data, dict) else {}
+        organization = data.get("organization", "")
+        prompt = data.get("prompt", "")
         try:
-            return Response(flow.start(organization_id=organization if isinstance(organization, str) else ""))
+            return Response(
+                flow.start(
+                    organization_id=organization if isinstance(organization, str) else "",
+                    prompt=prompt if isinstance(prompt, str) else "",
+                )
+            )
         except SSOError as exc:
             logger.warning("sso.start_failed", extra={"code": exc.code, "detail": exc.detail})
             raise SignInUnavailable() from None

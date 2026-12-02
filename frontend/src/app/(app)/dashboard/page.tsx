@@ -1,393 +1,466 @@
-import { appHref } from "@/lib/routes";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { PageHeader } from "@/components/ui/page-header";
-import { PageBody, Section } from "@/components/ui/detail";
-import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { StatCard, StatGrid } from "@/components/ui/stat-card";
+import { appHref } from "@/lib/routes";
+import { cn } from "@/lib/cn";
 import { Money, Quantity } from "@/components/ui/money";
-import { Badge } from "@/components/ui/badge";
-import { EmptyState, ForbiddenState } from "@/components/ui/states";
+import { ErrorState, ForbiddenState } from "@/components/ui/states";
 import { Icons } from "@/components/ui/icons";
 import { serverApi, tryServer } from "@/lib/api/server";
+import { referenceOf } from "@/lib/api/errors";
 import { requireSession } from "@/lib/auth/context";
 import { PERMISSIONS, roleHasPermission, type Permission } from "@/lib/authz/permissions";
-import { currentFiscalYear } from "@/lib/fiscal";
-import { todayInZone, formatDate, daysBetween } from "@/lib/datetime";
-import { money } from "@/lib/money";
+import { formatDate, todayInZone } from "@/lib/datetime";
+import { greeting, hourInZone, monthBounds, monthLabel, resolveDashboardPeriod } from "@/features/dashboard/period";
+import { PeriodPicker } from "@/features/dashboard/period-picker";
+import { reportHref } from "@/features/dashboard/links";
+import { ChartLegend, TrendChart, type TrendSeries } from "@/features/dashboard/trend-chart";
 import {
-  AGEING_BUCKETS,
-  AGEING_BUCKET_LABELS,
-  type AgeingReport,
-  type BillReportRow,
-  type InvoiceReportRow,
-  type PayablesAgeing,
-  type ProfitAndLoss,
-  type ReceivablesAgeing,
-  type RowsEnvelope,
-} from "@/types/api/reports";
-import type { LowStockItemRow } from "@/types/api/inventory";
+  ChangeLine,
+  DashboardTitle,
+  Donut,
+  KpiCard,
+  Panel,
+  PanelMessage,
+  QuickAction,
+} from "@/features/dashboard/widgets";
+import type { BusinessSummary, ChecklistStep, RecentTransaction } from "@/features/dashboard/types";
 
-export const metadata: Metadata = { title: "Dashboard" };
+export const metadata: Metadata = { title: "Home" };
 
 /**
- * The dashboard.
+ * Home — the business summary (WorkEasy360 Books upgrade, section 07).
  *
- * Every figure comes from a report endpoint — the deterministic engine's
- * output, displayed unchanged (spec §17). Nothing here is derived from
- * documents the browser happens to hold.
- *
- * There is no single dashboard endpoint, so this fans out across several
- * reports IN PARALLEL. Each panel degrades on its own: a slow or forbidden
- * report shows an inline message rather than blanking the page (spec §84).
+ * One request: GET reports/dashboard/summary/, whose every figure is the
+ * figure of the report its card opens (backend/reports/selectors/dashboard.py,
+ * reconciliation asserted in reports/tests/test_dashboard.py). Nothing is
+ * added up here. Period totals (Sales, Expenses, Net Profit, the chart) follow
+ * the date filter; Receivables, Payables and Cash & Bank are balances as of
+ * today, and say so.
  */
-export default async function DashboardPage() {
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ period?: string; from?: string; to?: string }>;
+}) {
   const session = await requireSession();
+  const params = await searchParams;
+  const today = todayInZone(session.timeZone);
+  const period = resolveDashboardPeriod(params, today, session.organization.fiscal_year_start_month);
+  const firstName = session.user.first_name.trim() || session.user.email.split("@")[0];
+  const title = `${greeting(hourInZone(session.timeZone))}, ${firstName}!`;
+  const subtitle = "Here’s your business and accounting overview.";
 
   if (!roleHasPermission(session.role, PERMISSIONS.VIEW_REPORTS)) {
     return (
-      <>
-        <PageHeader title="Dashboard" />
-        <ForbiddenState resource="financial reports" />
-      </>
+      <div className="flex flex-col gap-5 p-4 sm:p-6">
+        <DashboardTitle title={title} subtitle={subtitle} />
+        <ForbiddenState resource="the business summary" />
+      </div>
     );
   }
 
-  const today = todayInZone(session.timeZone);
-  const fiscal = currentFiscalYear(today, session.organization.fiscal_year_start_month);
-  const can = (permission: Permission) => roleHasPermission(session.role, permission);
+  const result = await tryServer(() =>
+    serverApi.get<BusinessSummary>("reports/dashboard/summary", {
+      query: { from_date: period.from_date, to_date: period.to_date },
+    }),
+  );
 
-  const [pnl, receivables, payables, overdueInvoices, overdueBills, lowStock] = await Promise.all([
-    tryServer(() =>
-      serverApi.get<ProfitAndLoss>("reports/profit-loss", {
-        query: { from_date: fiscal.from_date, to_date: today },
-      }),
-    ),
-    tryServer(() =>
-      serverApi.get<ReceivablesAgeing>("reports/receivables/ageing", { query: { as_of_date: today } }),
-    ),
-    tryServer(() =>
-      serverApi.get<PayablesAgeing>("reports/payables/ageing", { query: { as_of_date: today } }),
-    ),
-    // Both overdue reports return a `{rows: [...]}` envelope (verified live),
-    // with document-specific keys: invoice_id/invoice_number/customer_name vs
-    // bill_id/bill_number/vendor_name.
-    tryServer(() =>
-      serverApi.get<RowsEnvelope<InvoiceReportRow>>("reports/receivables/overdue-invoices", {
-        query: { as_of_date: today },
-      }),
-    ),
-    tryServer(() =>
-      serverApi.get<RowsEnvelope<BillReportRow>>("reports/payables/overdue-bills", {
-        query: { as_of_date: today },
-      }),
-    ),
-    can(PERMISSIONS.VIEW_INVENTORY)
-      ? tryServer(() => serverApi.get<{ rows: LowStockItemRow[] }>("reports/inventory/low-stock"))
-      : Promise.resolve({ ok: false as const, error: new Error("no permission") }),
-  ]);
+  return (
+    <div className="flex flex-col gap-5 p-4 sm:p-6">
+      <DashboardTitle title={title} subtitle={subtitle} actions={<PeriodPicker period={period} />} />
+      {result.ok ? (
+        <HomeDashboard data={result.data} can={(permission) => roleHasPermission(session.role, permission)} />
+      ) : (
+        <ErrorState title="The business summary could not be loaded" message={result.error.message} reference={referenceOf(result.error)} />
+      )}
+    </div>
+  );
+}
 
-  const totals = pnl.ok ? pnl.data.totals : null;
-  // `grand_total`, not a `total` bucket — the ageing payload keeps the
-  // overall figure outside the per-bucket totals.
-  const receivableTotal = receivables.ok ? receivables.data.grand_total : null;
-  const payableTotal = payables.ok ? payables.data.grand_total : null;
+function HomeDashboard({ data, can }: { data: BusinessSummary; can: (permission: Permission) => boolean }) {
+  const { kpis, period, as_of_date: asOf } = data;
+  const range = { from_date: period.from_date, to_date: period.to_date };
+  const pnlHref = reportHref("/reports/profit-loss", range);
+  const spansYears = data.monthly.length > 12;
 
-  const overdueInvoiceRows: OverdueRow[] = overdueInvoices.ok
-    ? overdueInvoices.data.rows.map((row) => ({
-        id: row.invoice_id,
-        number: row.invoice_number,
-        party: row.customer_name,
-        dueDate: row.due_date,
-        amountDue: row.amount_due,
-        href: `/sales/invoices/${row.invoice_id}`,
-      }))
-    : [];
-  const overdueBillRows: OverdueRow[] = overdueBills.ok
-    ? overdueBills.data.rows.map((row) => ({
-        id: row.bill_id,
-        number: row.bill_number,
-        party: row.vendor_name,
-        dueDate: row.due_date,
-        amountDue: row.amount_due,
-        href: `/purchases/bills/${row.bill_id}`,
-      }))
-    : [];
-  const lowStockRows = lowStock.ok ? lowStock.data.rows : [];
+  const series: TrendSeries[] = [
+    { key: "sales", label: "Sales", color: "var(--color-chart-sales)", kind: "bar" },
+    { key: "expenses", label: "Expenses", color: "var(--color-chart-expense)", kind: "bar" },
+  ];
 
   return (
     <>
-      <PageHeader
-        title="Dashboard"
-        description={`${session.organization.name} · ${fiscal.label} to date`}
-        actions={<QuickActions can={can} />}
-      />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 min-[1800px]:grid-cols-6">
+        <KpiCard
+          label="Sales"
+          icon={Icons.chartBars}
+          tone="green"
+          kind="period"
+          href={pnlHref}
+          value={<Money value={kpis.sales.amount} />}
+          footer={<ChangeLine change={kpis.sales} />}
+        />
+        <KpiCard
+          label="Expenses"
+          icon={Icons.cart}
+          tone="rose"
+          kind="period"
+          href={pnlHref}
+          value={<Money value={kpis.expenses.amount} />}
+          footer={<ChangeLine change={kpis.expenses} />}
+        />
+        <KpiCard
+          label="Net Profit"
+          icon={Icons.coins}
+          tone="emerald"
+          kind="period"
+          href={pnlHref}
+          value={<Money value={kpis.net_profit.amount} />}
+          footer={<ChangeLine change={kpis.net_profit} />}
+        />
+        <KpiCard
+          label="Receivables"
+          icon={Icons.users}
+          tone="blue"
+          kind="balance"
+          href={reportHref("/reports/receivables/ageing", { as_of_date: asOf })}
+          value={<Money value={kpis.receivables.amount} />}
+          footer={<CountLine count={kpis.receivables.count} one="invoice" many="invoices" />}
+        />
+        <KpiCard
+          label="Payables"
+          icon={Icons.handCoin}
+          tone="amber"
+          kind="balance"
+          href={reportHref("/reports/payables/ageing", { as_of_date: asOf })}
+          value={<Money value={kpis.payables.amount} />}
+          footer={<CountLine count={kpis.payables.count} one="bill" many="bills" />}
+        />
+        <KpiCard
+          label="Cash & Bank"
+          icon={Icons.bank}
+          tone="violet"
+          kind="balance"
+          href="/banking/accounts"
+          value={kpis.cash_and_bank.configured ? <Money value={kpis.cash_and_bank.amount} /> : "—"}
+          footer={
+            <span className="text-xs text-ink-600">
+              {kpis.cash_and_bank.configured ? `As of ${formatDate(asOf)}` : "Add a bank account"}
+            </span>
+          }
+        />
+      </div>
 
-      <PageBody>
-        <StatGrid columns={6}>
-          <StatCard
-            label="Revenue"
-            value={totals ? <Money value={totals.revenue} /> : "—"}
-            hint={fiscal.label}
-            href="/reports/profit-loss"
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.35fr_1fr_1fr]">
+        <Panel title="Sales vs Expenses" icon={Icons.chartBars}>
+          <div className="-mt-1 mb-2 flex justify-end">
+            <ChartLegend series={series} />
+          </div>
+          <TrendChart
+            series={series}
+            ariaLabel={`Sales and expenses by month, ${formatDate(period.from_date)} to ${formatDate(period.to_date)}`}
+            points={data.monthly.map((month) => ({
+              label: monthLabel(month.month, spansYears),
+              title: monthLabel(month.month, true),
+              values: { sales: month.sales, expenses: month.expenses },
+              href: reportHref("/reports/profit-loss", monthBounds(month.month)),
+            }))}
           />
-          {/*
-            The engine's own operating-expenses total, not a browser sum of
-            several sections: the P&L returns no combined "expenses" figure,
-            and adding one up here would put a UI-computed number on the
-            dashboard as if it were a statement total.
-          */}
-          <StatCard
-            label="Operating expenses"
-            value={totals ? <Money value={totals.operating_expenses} /> : "—"}
-            hint="Cost of goods sold is shown in the P&L"
-            href="/reports/profit-loss"
-          />
-          <StatCard
-            label="Net profit"
-            value={totals ? <Money value={totals.net_profit} /> : "—"}
-            tone={totals && money(totals.net_profit).lt(0) ? "negative" : "positive"}
-            href="/reports/profit-loss"
-          />
-          <StatCard
-            label="Receivables"
-            value={receivableTotal ? <Money value={receivableTotal} /> : "—"}
-            hint="Owed to you"
-            href="/reports/receivables/ageing"
-          />
-          <StatCard
-            label="Payables"
-            value={payableTotal ? <Money value={payableTotal} /> : "—"}
-            hint="You owe"
-            href="/reports/payables/ageing"
-          />
-          <StatCard
-            label="Overdue"
-            value={overdueInvoiceRows.length}
-            hint="Invoices past due"
-            tone={overdueInvoiceRows.length > 0 ? "negative" : "default"}
-            href="/reports/receivables/overdue-invoices"
-          />
-        </StatGrid>
+        </Panel>
 
-        <div className="grid gap-4 lg:grid-cols-2">
-          <AgeingCard
-            title="Receivables ageing"
-            report={receivables.ok ? receivables.data : null}
-            href="/reports/receivables/ageing"
+        <Panel title="Invoice Collection">
+          <Donut
+            ariaLabel="Outstanding receivables: current and overdue"
+            centre={<Money value={kpis.receivables.amount} />}
+            centreLabel="Outstanding"
+            segments={[
+              {
+                key: "current",
+                label: "Current",
+                detail: String(kpis.receivables.current_count),
+                amount: kpis.receivables.current_amount,
+                color: "var(--color-chart-sales)",
+                href: "/reports/receivables/outstanding-invoices",
+              },
+              {
+                key: "overdue",
+                label: "Overdue",
+                detail: String(kpis.receivables.overdue_count),
+                amount: kpis.receivables.overdue_amount,
+                color: "var(--color-chart-warning)",
+                href: reportHref("/reports/receivables/overdue-invoices", { as_of_date: asOf }),
+              },
+            ]}
           />
-          <AgeingCard
-            title="Payables ageing"
-            report={payables.ok ? payables.data : null}
-            href="/reports/payables/ageing"
+        </Panel>
+
+        <Panel title="Bills to Pay">
+          <Donut
+            ariaLabel="Outstanding payables: due soon and overdue"
+            centre={<Money value={kpis.payables.amount} />}
+            centreLabel="Payable"
+            segments={[
+              {
+                key: "upcoming",
+                label: "Upcoming",
+                detail: String(kpis.payables.current_count),
+                amount: kpis.payables.current_amount,
+                color: "var(--color-chart-collection)",
+                href: "/reports/payables/outstanding-bills",
+              },
+              {
+                key: "overdue",
+                label: "Overdue",
+                detail: String(kpis.payables.overdue_count),
+                amount: kpis.payables.overdue_amount,
+                color: "var(--color-info-700)",
+                href: reportHref("/reports/payables/overdue-bills", { as_of_date: asOf }),
+              },
+            ]}
           />
-        </div>
+        </Panel>
+      </div>
 
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Card>
-            <CardHeader
-              title="Overdue invoices"
-              description="Past their due date and still unpaid."
-              actions={
-                <Link
-                  href="/reports/receivables/overdue-invoices"
-                  className="text-xs font-medium text-brand-700 hover:underline"
-                >
-                  View all
-                </Link>
-              }
-            />
-            <CardBody className="p-0">
-              <OverdueList
-                rows={overdueInvoiceRows}
-                today={today}
-                emptyMessage="Nothing overdue. "
-              />
-            </CardBody>
-          </Card>
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+        <Panel title="Quick Actions">
+          <QuickActions can={can} />
+        </Panel>
+        <SetupChecklist steps={data.setup_checklist} />
+        <LowStock data={data.low_stock} />
+      </div>
 
-          <Card>
-            <CardHeader
-              title="Bills due"
-              description="Vendor bills past their due date."
-              actions={
-                <Link
-                  href="/reports/payables/overdue-bills"
-                  className="text-xs font-medium text-brand-700 hover:underline"
-                >
-                  View all
-                </Link>
-              }
-            />
-            <CardBody className="p-0">
-              <OverdueList
-                rows={overdueBillRows}
-                today={today}
-                emptyMessage="No bills overdue. "
-              />
-            </CardBody>
-          </Card>
-        </div>
-
-        {can(PERMISSIONS.VIEW_INVENTORY) ? (
-          <Section
-            title="Low stock"
-            description="Items at or below their reorder level."
-            actions={
-              <Link
-                href="/inventory?low_stock_only=true"
-                className="text-xs font-medium text-brand-700 hover:underline"
-              >
-                View all
-              </Link>
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_1.3fr]">
+        <Panel
+          title="Recent Transactions"
+          action={can(PERMISSIONS.VIEW_TRANSACTIONS) ? { label: "View All", href: "/reports/journals" } : null}
+        >
+          <RecentTransactions rows={data.recent_transactions} />
+        </Panel>
+        {data.gst ? (
+          <Panel
+            title={
+              <>
+                GST Summary <span className="text-base font-medium text-ink-500">({labelOfRange(data)})</span>
+              </>
             }
+            icon={Icons.layers}
+            action={{ label: "View Report", href: reportHref("/tax/gstr-3b", range) }}
           >
-            <Card>
-              <CardBody className="p-0">
-                {lowStockRows.length === 0 ? (
-                  <EmptyState
-                    compact
-                    title="Nothing below reorder level"
-                    description="Stock positions are healthy."
-                  />
-                ) : (
-                  <ul className="divide-y divide-ink-100">
-                    {lowStockRows.slice(0, 8).map((row) => (
-                      <li
-                        key={row.item_id}
-                        className="flex items-center justify-between gap-3 px-4 py-2.5"
-                      >
-                        <div className="min-w-0">
-                          <Link
-                            href={`/items/${row.item_id}`}
-                            className="block truncate text-sm font-medium text-brand-700 hover:underline"
-                          >
-                            {row.item_name}
-                          </Link>
-                          <span className="tabular text-xs text-ink-500">{row.item_sku}</span>
-                        </div>
-                        <div className="shrink-0 text-right">
-                          {/* Low stock is organization-wide: the report sums every warehouse. */}
-                          <Quantity value={row.on_hand} className="text-sm text-danger-600" />
-                          <p className="text-2xs text-ink-500">
-                            reorder at <Quantity value={row.reorder_level} />
-                          </p>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </CardBody>
-            </Card>
-          </Section>
+            <GstSummary data={data} />
+          </Panel>
         ) : null}
-      </PageBody>
+      </div>
     </>
   );
 }
 
-function AgeingCard({
-  title,
-  report,
-  href,
-}: {
-  title: string;
-  report: AgeingReport | null;
-  href: string;
-}) {
+function labelOfRange(data: BusinessSummary): string {
+  return `${formatDate(data.period.from_date)} – ${formatDate(data.period.to_date)}`;
+}
+
+function CountLine({ count, one, many }: { count: number; one: string; many: string }) {
   return (
-    <Card>
-      <CardHeader
-        title={title}
-        actions={
-          <Link href={appHref(href)} className="text-xs font-medium text-brand-700 hover:underline">
-            Full report
-          </Link>
-        }
-      />
-      <CardBody>
-        {!report ? (
-          <p className="text-sm text-ink-500">Not available.</p>
-        ) : (
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
-            {AGEING_BUCKETS.map((bucket, index) => (
-              <div key={bucket}>
-                <dt className="text-2xs font-medium tracking-wide text-ink-500 uppercase">
-                  {AGEING_BUCKET_LABELS[bucket]}
-                </dt>
-                <dd className="mt-0.5">
-                  <Money
-                    value={report.totals[bucket] ?? "0"}
-                    colorNegative={false}
-                    // Older buckets are worse news. The label already says
-                    // which bucket it is; colour only reinforces it.
-                    className={index >= 3 ? "text-warning-700" : undefined}
-                  />
-                </dd>
-              </div>
-            ))}
-            <div className="col-span-2 border-t border-ink-200 pt-2 sm:col-span-3">
-              <dt className="text-2xs font-medium tracking-wide text-ink-500 uppercase">Total</dt>
-              <dd className="mt-0.5">
-                <Money value={report.grand_total} strong colorNegative={false} />
-              </dd>
-            </div>
-          </dl>
-        )}
-      </CardBody>
-    </Card>
+    <span className="text-xs text-ink-600 tabular">
+      {count} {count === 1 ? one : many}
+    </span>
   );
 }
 
-/** An overdue invoice or bill, normalised from the two reports' different keys. */
-interface OverdueRow {
-  id: string;
-  number: string;
-  party: string;
-  dueDate: string;
-  amountDue: string;
-  href: string;
+function QuickActions({ can }: { can: (permission: Permission) => boolean }) {
+  const actions = [
+    { label: "New Invoice", href: "/sales/invoices/new", icon: Icons.fileText, tone: "green", permission: PERMISSIONS.CREATE_INVOICE },
+    { label: "Record Payment", href: "/sales/payments/new", icon: Icons.wallet, tone: "blue", permission: PERMISSIONS.RECORD_PAYMENT },
+    { label: "Add Expense", href: "/purchases/expenses/new", icon: Icons.receipt, tone: "rose", permission: PERMISSIONS.MANAGE_EXPENSES },
+    { label: "Add Bill", href: "/purchases/bills/new", icon: Icons.fileText, tone: "violet", permission: PERMISSIONS.CREATE_BILL },
+  ] as const;
+  const allowed = actions.filter((action) => can(action.permission));
+  if (allowed.length === 0) return <PanelMessage>Your role can view the books but not create records.</PanelMessage>;
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {allowed.map((action) => (
+        <QuickAction key={action.label} label={action.label} href={action.href} icon={action.icon} tone={action.tone} />
+      ))}
+    </div>
+  );
 }
 
-function OverdueList({
-  rows,
-  today,
-  emptyMessage,
-}: {
-  rows: OverdueRow[];
-  today: string;
-  emptyMessage: string;
-}) {
-  if (rows.length === 0) {
-    return <EmptyState compact title={emptyMessage} />;
-  }
+const STEP_HREF: Record<ChecklistStep["key"], string> = {
+  business: "/settings",
+  tax: "/settings",
+  items: "/items/new",
+  opening_balances: "/accounting/journals/new",
+  invoice_template: "/settings",
+};
 
+function SetupChecklist({ steps }: { steps: ChecklistStep[] }) {
+  const available = steps.filter((step) => step.available);
+  const done = available.filter((step) => step.done).length;
+  const percent = available.length > 0 ? Math.round((done / available.length) * 100) : 0;
   return (
-    <ul className="divide-y divide-ink-100">
-      {rows.slice(0, 6).map((row) => {
-        // The overdue reports carry no days_overdue (only the ageing rows
-        // do), so this is calendar arithmetic on the due date — not a
-        // financial calculation.
-        const overdueDays = daysBetween(row.dueDate, today) ?? 0;
-        return (
-          <li key={row.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
-            <div className="min-w-0">
-              <Link
-                href={appHref(row.href)}
-                className="block truncate text-sm font-medium text-brand-700 hover:underline"
-              >
-                {row.number || "—"}
-              </Link>
-              <span className="block truncate text-xs text-ink-500">
-                {row.party || "—"} · due {formatDate(row.dueDate)}
+    <Panel
+      title="Setup Checklist"
+      icon={Icons.rocket}
+    >
+      <div className="mb-3 flex items-center gap-3">
+        <div
+          className="h-2.5 flex-1 overflow-hidden rounded-full bg-ink-100"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={available.length}
+          aria-valuenow={done}
+          aria-label="Setup progress"
+        >
+          <div className="h-full rounded-full bg-brand-500" style={{ width: `${percent}%` }} />
+        </div>
+        <span className="text-sm text-ink-600 tabular">
+          {done} of {available.length} completed
+        </span>
+      </div>
+      <ul className="flex flex-col divide-y divide-ink-100">
+        {steps.map((step) => {
+          const body = (
+            <>
+              {step.done ? (
+                <Icons.checkCircle className="size-5 shrink-0 text-brand-600" />
+              ) : (
+                <span aria-hidden="true" className="size-5 shrink-0 rounded-md border-2 border-ink-300" />
+              )}
+              <span className={cn("flex-1 text-sm", step.done ? "text-ink-600" : "text-ink-900")}>
+                {step.label}
+                <span className="sr-only">{step.done ? " — done" : step.available ? " — to do" : " — not available yet"}</span>
               </span>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <Badge tone="danger" marker size="sm">
-                {overdueDays}d
-              </Badge>
-              <Money value={row.amountDue} className="text-sm" />
-            </div>
+              {step.available ? (
+                <Icons.chevronRight className="size-4 text-ink-400" />
+              ) : (
+                <span className="rounded bg-ink-100 px-1.5 py-0.5 text-2xs font-medium text-ink-600">Coming soon</span>
+              )}
+            </>
+          );
+          return (
+            <li key={step.key}>
+              {step.available && !step.done ? (
+                <Link href={appHref(STEP_HREF[step.key])} className="flex items-center gap-3 rounded-md py-2 hover:bg-ink-50">
+                  {body}
+                </Link>
+              ) : (
+                <span className="flex items-center gap-3 py-2">{body}</span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </Panel>
+  );
+}
+
+function LowStock({ data }: { data: BusinessSummary["low_stock"] }) {
+  if (!data || !data.enabled) {
+    return (
+      <Panel title="Low Stock Items" icon={Icons.box}>
+        <PanelMessage>
+          {data ? "Stock tracking is not on for any item. Turn on “Track inventory” on a product to see low stock here." : "Your role cannot view stock."}
+        </PanelMessage>
+      </Panel>
+    );
+  }
+  return (
+    <Panel
+      title={`Low Stock Items (${data.count})`}
+      icon={Icons.box}
+      action={{ label: "View All", href: "/reports/inventory/low-stock" }}
+    >
+      {data.items.length === 0 ? (
+        <PanelMessage>Every tracked item is above its reorder level.</PanelMessage>
+      ) : (
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="bg-ink-50 text-left text-ink-700">
+              <th scope="col" className="rounded-l-md px-2 py-1.5 font-semibold">Item</th>
+              <th scope="col" className="px-2 py-1.5 text-right font-semibold">Stock</th>
+              <th scope="col" className="rounded-r-md px-2 py-1.5 text-center font-semibold">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.items.map((item) => (
+              <tr key={item.item_id} className="border-b border-ink-100 last:border-0">
+                <td className="px-2 py-2">
+                  <Link href={appHref(`/items/${item.item_id}`)} className="flex items-center gap-2 text-ink-900 hover:underline">
+                    <Icons.box className="size-4 shrink-0 text-ink-500" />
+                    <span className="truncate">{item.item_name}</span>
+                  </Link>
+                </td>
+                <td className="px-2 py-2 text-right font-semibold text-danger-600">
+                  <Quantity value={item.on_hand} />
+                </td>
+                <td className="px-2 py-2 text-center">
+                  <span className="rounded-md bg-danger-50 px-2 py-0.5 text-xs font-semibold text-danger-700">Low</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Panel>
+  );
+}
+
+const TRANSACTION_META: Record<RecentTransaction["type"], { label: string; href: string; icon: keyof typeof Icons }> = {
+  invoice: { label: "Invoice", href: "/sales/invoices", icon: "fileText" },
+  credit_note: { label: "Credit note", href: "/sales/credit-notes", icon: "fileText" },
+  payment_received: { label: "Payment received", href: "/sales/payments", icon: "wallet" },
+  bill: { label: "Bill", href: "/purchases/bills", icon: "receipt" },
+  vendor_credit: { label: "Vendor credit", href: "/purchases/vendor-credits", icon: "receipt" },
+  expense: { label: "Expense", href: "/purchases/expenses", icon: "receipt" },
+  payment_made: { label: "Payment made", href: "/purchases/payments", icon: "wallet" },
+};
+
+function RecentTransactions({ rows }: { rows: RecentTransaction[] }) {
+  if (rows.length === 0) {
+    return <PanelMessage>No transactions yet. Issued invoices, bills, expenses and payments appear here.</PanelMessage>;
+  }
+  return (
+    <ul className="flex flex-col divide-y divide-ink-100">
+      {rows.map((row) => {
+        const meta = TRANSACTION_META[row.type];
+        const Glyph = Icons[meta.icon];
+        return (
+          <li key={`${row.type}-${row.id}`}>
+            <Link
+              href={appHref(`${meta.href}/${row.id}`)}
+              className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-3 rounded-md py-2 hover:bg-ink-50 sm:grid-cols-[auto_7rem_minmax(0,1fr)_auto_auto]"
+            >
+              <span
+                className={cn(
+                  "flex size-7 items-center justify-center rounded-full",
+                  row.direction === "in"
+                    ? "bg-success-50 text-success-700"
+                    : row.direction === "out"
+                      ? "bg-danger-50 text-danger-600"
+                      : "bg-warning-50 text-warning-700",
+                )}
+              >
+                <Glyph className="size-4" />
+              </span>
+              <span className="hidden truncate text-sm font-semibold text-ink-900 sm:block">{row.number || "—"}</span>
+              <span className="min-w-0 truncate text-sm text-ink-700">
+                <span className="sm:hidden font-semibold text-ink-900">{row.number || "—"} · </span>
+                {row.party}
+                <span className="block text-xs text-ink-500">{meta.label}</span>
+              </span>
+              <span
+                className={cn(
+                  "text-right text-sm font-semibold tabular",
+                  row.direction === "in" ? "text-success-700" : row.direction === "out" ? "text-danger-600" : "text-ink-900",
+                )}
+              >
+                {row.direction === "in" ? "+" : row.direction === "out" ? "−" : ""}
+                <Money value={row.amount} colorNegative={false} />
+                <span className="sr-only">
+                  {row.direction === "in" ? " received" : row.direction === "out" ? " paid" : " (not yet paid or received)"}
+                </span>
+              </span>
+              <span className="text-right text-sm text-ink-600 tabular">{formatDate(row.date)}</span>
+            </Link>
           </li>
         );
       })}
@@ -395,33 +468,39 @@ function OverdueList({
   );
 }
 
-/** Quick actions, filtered to what the role may actually do (spec §65). */
-function QuickActions({ can }: { can: (permission: Permission) => boolean }) {
-  const actions = [
-    { label: "New invoice", href: "/sales/invoices/new", permission: PERMISSIONS.CREATE_INVOICE },
-    { label: "Record expense", href: "/purchases/expenses/new", permission: PERMISSIONS.MANAGE_EXPENSES },
-    { label: "New bill", href: "/purchases/bills/new", permission: PERMISSIONS.CREATE_BILL },
-    { label: "Record payment", href: "/sales/payments/new", permission: PERMISSIONS.RECORD_PAYMENT },
-  ].filter((action) => can(action.permission));
-
-  if (actions.length === 0) return null;
-
+function GstSummary({ data }: { data: BusinessSummary }) {
+  const gst = data.gst;
+  if (!gst) return null;
+  const tiles = [
+    { label: "Output GST", value: gst.output_tax, tone: "bg-brand-50", iconTone: "text-brand-700" },
+    { label: "Input GST (eligible ITC)", value: gst.input_tax, tone: "bg-info-50", iconTone: "text-info-600" },
+    {
+      label: gst.position === "credit" ? "Net GST Credit" : "Net GST Payable",
+      value: gst.net_before_set_off.replace(/^-/, ""),
+      tone: "bg-ai-50",
+      iconTone: "text-ai-700",
+    },
+  ];
   return (
     <>
-      {actions.slice(0, 2).map((action, index) => (
-        <Link
-          key={action.href}
-          href={appHref(action.href)}
-          className={
-            index === 0
-              ? "inline-flex h-9 items-center gap-1.5 rounded-md border border-brand-700 bg-brand-700 px-3.5 text-sm font-medium text-white transition-colors hover:bg-brand-800"
-              : "inline-flex h-9 items-center gap-1.5 rounded-md border border-ink-300 bg-white px-3.5 text-sm font-medium text-ink-800 transition-colors hover:bg-ink-50"
-          }
-        >
-          {index === 0 ? <Icons.plus className="size-3.5" /> : null}
-          {action.label}
-        </Link>
-      ))}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {tiles.map((tile) => (
+          <div key={tile.label} className={cn("flex items-center gap-3 rounded-xl p-3.5", tile.tone)}>
+            <span className={cn("flex size-11 shrink-0 items-center justify-center rounded-lg bg-white/70", tile.iconTone)}>
+              <Icons.percent className="size-6" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm text-ink-700">{tile.label}</span>
+              <span className="block truncate text-lg font-bold text-ink-900">
+                <Money value={tile.value} />
+              </span>
+            </span>
+          </div>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-ink-500">
+        From the GSTR-3B figures for this period, before the statutory set-off of credits. Not a filed return.
+      </p>
     </>
   );
 }

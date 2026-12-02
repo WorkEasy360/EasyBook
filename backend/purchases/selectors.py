@@ -9,7 +9,10 @@ the Reports module is Phase 8, not this one).
 
 from decimal import Decimal
 
-from django.db.models import Sum
+from django.db.models import DecimalField, F, OuterRef, Subquery, Sum, Value
+from django.db.models.functions import Coalesce
+
+_MONEY = DecimalField(max_digits=18, decimal_places=2)
 
 
 def get_received_quantity(*, purchase_order_line) -> Decimal:
@@ -116,3 +119,31 @@ def get_overdue_bills(*, organization, as_of=None):
 
     as_of = as_of or _datetime.date.today()
     return [bill for bill in get_outstanding_bills(organization=organization) if bill.due_date < as_of]
+
+
+def annotate_bill_settlement(queryset):
+    """Adds ``amount_paid``, ``amount_credited`` and ``amount_due`` to a Bill queryset as SQL
+    subqueries - the SAME definitions as ``get_bill_amount_paid``/``_credited``/``_due`` above,
+    in one query instead of two per bill. Mirror of ``sales.selectors.annotate_invoice_settlement``;
+    parity is asserted in reports/tests/test_dashboard.py."""
+    from purchases.models.payment import VendorPaymentAllocation
+    from purchases.models.vendor_credit import VendorCredit, VendorCreditStatus
+
+    paid = (
+        VendorPaymentAllocation.objects.filter(bill=OuterRef("pk"))
+        .order_by()
+        .values("bill")
+        .annotate(total=Sum("amount"))
+        .values("total")
+    )
+    credited = (
+        VendorCredit.objects.filter(source_bill=OuterRef("pk"), status=VendorCreditStatus.ISSUED)
+        .order_by()
+        .values("source_bill")
+        .annotate(total=Sum("amount_applied_to_bill"))
+        .values("total")
+    )
+    return queryset.annotate(
+        amount_paid=Coalesce(Subquery(paid, output_field=_MONEY), Value(Decimal("0")), output_field=_MONEY),
+        amount_credited=Coalesce(Subquery(credited, output_field=_MONEY), Value(Decimal("0")), output_field=_MONEY),
+    ).annotate(amount_due=F("total") - F("amount_paid") - F("amount_credited"))

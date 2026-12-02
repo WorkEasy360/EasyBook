@@ -33,7 +33,7 @@ test("hydrates the app under the policy with no violations", async ({ page }) =>
   const violations = collectViolations(page);
 
   await signIn(page);
-  await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Good (Morning|Afternoon|Evening), / })).toBeVisible();
 
   // An interactive client form: the combobox only opens if hydration ran, and
   // it only has options if the browser's same-origin API call succeeded under

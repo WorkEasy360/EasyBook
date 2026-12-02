@@ -53,6 +53,21 @@ describe("GET /api/auth/workeasy360/start", () => {
     });
   });
 
+  it("forwards only the sign-in page's prompts", async () => {
+    callUpstream.mockResolvedValue({ status: 200, json: { authorization_url: "https://a.test/x", flow: "f" } });
+    for (const [given, sent] of [
+      ["login", { organization: "", prompt: "login" }],
+      ["select_account", { organization: "", prompt: "select_account" }],
+      ["none", { organization: "" }],
+      ["consent", { organization: "" }],
+    ] as const) {
+      callUpstream.mockClear();
+      await GET(new Request(`https://book.example.test/api/auth/workeasy360/start?prompt=${given}`));
+      const call = callUpstream.mock.calls[0]?.[0] as { body: string };
+      expect(JSON.parse(call.body)).toEqual(sent);
+    }
+  });
+
   it("keeps the flow under a __Host- name when cookies are Secure: Secure, Path=/, no Domain", async () => {
     // A sibling subdomain can plant a plain-named eb_sso (Domain=.workeasy360.com) to sign a victim in to
     // the attacker's books; it cannot plant a __Host- one (src/lib/auth/cookie-names.ts).

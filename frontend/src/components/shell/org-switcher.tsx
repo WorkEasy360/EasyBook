@@ -74,11 +74,12 @@ export function OrgSwitcher({
   // A single organization is not a choice; render it as a plain label.
   if (organizations.length <= 1) {
     return (
-      <div className="min-w-0 px-2 py-1.5">
-        <p className="truncate text-sm font-semibold text-ink-900">{active.name}</p>
-        {active.role ? (
-          <p className="truncate text-2xs text-ink-500">{ROLE_LABELS[active.role]}</p>
-        ) : null}
+      <div className="flex h-10 min-w-0 items-center gap-2.5 rounded-lg border border-ink-200 bg-white px-3">
+        <Icons.building className="size-5 shrink-0 text-ink-600" />
+        <p className="truncate text-sm font-semibold text-ink-900">
+          <span className="sr-only">Organization: </span>
+          {active.name}
+        </p>
       </div>
     );
   }
@@ -91,22 +92,20 @@ export function OrgSwitcher({
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-controls={panelId}
-        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-ink-100"
+        className="flex h-10 w-full items-center gap-2.5 rounded-lg border border-ink-200 bg-white px-3 text-left transition-colors hover:border-ink-300 hover:bg-ink-50"
       >
+        <Icons.building className="size-5 shrink-0 text-ink-600" />
         <span className="min-w-0 flex-1">
           <span className="sr-only">Organization: </span>
           <span className="block truncate text-sm font-semibold text-ink-900">{active.name}</span>
-          {active.role ? (
-            <span className="block truncate text-2xs text-ink-500">{ROLE_LABELS[active.role]}</span>
-          ) : null}
         </span>
-        <Icons.chevronDown className="size-3.5 shrink-0 text-ink-400" />
+        <Icons.chevronDown className="size-4 shrink-0 text-ink-500" />
       </button>
 
       {open ? (
         <div
           id={panelId}
-          className="absolute z-40 mt-1 max-h-80 w-full min-w-56 overflow-auto rounded-md border border-ink-200 bg-white py-1 shadow-overlay"
+          className="absolute z-40 mt-1 max-h-80 w-full min-w-64 overflow-auto rounded-lg border border-ink-200 bg-white py-1 shadow-overlay"
         >
           <p className="px-3 pt-1 pb-1.5 text-2xs font-medium tracking-wide text-ink-500 uppercase">
             Switch organization
