@@ -177,6 +177,19 @@ class Bill(TenantScopedModel):
     def __str__(self):
         return self.bill_number or f"draft:{self.id}"
 
+    @property
+    def payable_amount(self):
+        """What the vendor is owed for this bill - the amount `post_bill` credits to
+        `payable_account`, and so the amount payments and vendor credits settle
+        (selectors.get_bill_amount_due). NOT `total`: TDS is withheld from the
+        vendor, and under reverse charge the tax in `total` is owed to the
+        government, not to them. `selectors.bill_payable_amount_expression` is the
+        same definition in SQL."""
+        amount = self.total - self.withholding_amount
+        if self.is_reverse_charge:
+            amount -= self.tax_total
+        return amount
+
     _MUTABLE_AFTER_DRAFT_FIELDS = {
         "status", "bill_number", "posted_by", "posted_by_id", "posted_at", "accounting_journal",
         "accounting_journal_id", "voided_by", "voided_by_id", "voided_at", "void_reason", "updated_at",

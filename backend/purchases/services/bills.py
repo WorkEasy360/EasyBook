@@ -597,9 +597,7 @@ def post_bill(*, bill_id, organization, actor=None) -> Bill:
     #    `bill.total` is owed to the government via the RCM leg above, not to
     #    the vendor. Leaving it in the payable would both overstate what they
     #    are owed and unbalance the journal against that leg.
-    payable_amount = bill.total - bill.withholding_amount
-    if bill.is_reverse_charge:
-        payable_amount -= bill.tax_total
+    payable_amount = bill.payable_amount
     journal_lines.append({"account_id": bill.payable_account_id, "credit": payable_amount})
     if bill.withholding_amount > 0:
         journal_lines.append(
@@ -749,7 +747,7 @@ def refresh_bill_payment_status(*, bill: Bill, actor=None) -> Bill:
     due = get_bill_amount_due(bill=bill)
     if due <= 0:
         new_status = BillStatus.PAID
-    elif due < bill.total:
+    elif due < bill.payable_amount:
         new_status = BillStatus.PARTIALLY_PAID
     else:
         new_status = bill.status

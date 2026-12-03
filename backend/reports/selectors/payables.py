@@ -207,3 +207,133 @@ def get_expenses_by_category(*, organization, from_date=None, to_date=None) -> l
         }
         for row in rows
     ]
+
+
+# --- vendor statement ---------------------------------------------------------------------------
+
+VENDOR_STATEMENT_OPENING_BALANCE = "opening_balance"
+VENDOR_STATEMENT_BILL = "bill"
+VENDOR_STATEMENT_VENDOR_CREDIT = "vendor_credit"
+VENDOR_STATEMENT_PAYMENT = "payment"
+# Same-day order: what was carried in or billed, then what reduced it.
+_VENDOR_STATEMENT_KIND_ORDER = {
+    VENDOR_STATEMENT_OPENING_BALANCE: 0, VENDOR_STATEMENT_BILL: 1, VENDOR_STATEMENT_VENDOR_CREDIT: 2,
+    VENDOR_STATEMENT_PAYMENT: 3,
+}
+
+
+def _vendor_statement_documents(*, organization, vendor):
+    """Each document set in its effective state today: draft and void bills and vendor
+    credits never appear, nor do void opening balances; vendor payments are append-only
+    and always count."""
+    from purchases.models.bill import Bill, BillStatus
+    from purchases.models.opening_balance import VendorOpeningBalance, VendorOpeningBalanceStatus
+    from purchases.models.payment import VendorPayment
+    from purchases.models.vendor_credit import VendorCredit, VendorCreditStatus
+
+    bills = Bill.objects.filter(organization=organization, vendor=vendor).exclude(
+        status__in=[BillStatus.DRAFT, BillStatus.VOID]
+    )
+    vendor_credits = VendorCredit.objects.filter(
+        organization=organization, vendor=vendor, status=VendorCreditStatus.ISSUED
+    )
+    payments = VendorPayment.objects.filter(organization=organization, vendor=vendor)
+    openings = VendorOpeningBalance.objects.filter(
+        organization=organization, vendor=vendor, status=VendorOpeningBalanceStatus.OPEN
+    )
+    return bills, vendor_credits, payments, openings
+
+
+def _sum(queryset, field) -> Decimal:
+    return queryset.aggregate(total=Sum(field))["total"] or ZERO
+
+
+def get_vendor_statement(*, organization, vendor, from_date, to_date) -> dict:
+    """Statement of account with one vendor over [from_date, to_date], from our books:
+    what we owe them. The mirror of receivables.get_customer_statement with the sides
+    swapped.
+
+    Credits (raise what we owe) are open vendor opening balances (``opening_date``) and
+    bills at ``Bill.payable_amount`` (``bill_date``; the total less TDS withheld and, under
+    reverse charge, less the tax owed to the government instead - exactly what posting
+    credited to the payable). Debits (reduce it) are issued vendor credit totals
+    (``credit_date``) and payment amounts (``payment_date``). Opening = credits - debits
+    before ``from_date``; each entry carries the running balance; closing = opening +
+    period credits - period debits. No stored balance anywhere.
+
+    Reconciliation (tests/test_vendor_statement.py): with every document on or before
+    ``to_date``, closing == the vendor's AP balance (``get_vendor_balances``: amount due
+    over outstanding bills and opening balances) minus what the vendor holds for us
+    (unapplied payment advances, and the part of a vendor credit that exceeded its
+    bill's balance).
+    """
+    from purchases.selectors import bill_payable_amount_expression
+
+    bills, vendor_credits, payments, openings = _vendor_statement_documents(
+        organization=organization, vendor=vendor
+    )
+    opening = (
+        _sum(openings.filter(opening_date__lt=from_date), "amount")
+        + _sum(bills.filter(bill_date__lt=from_date), bill_payable_amount_expression())
+        - _sum(vendor_credits.filter(credit_date__lt=from_date), "total")
+        - _sum(payments.filter(payment_date__lt=from_date), "amount")
+    )
+
+    entries = []
+    for ob in openings.filter(opening_date__gte=from_date, opening_date__lte=to_date).order_by():
+        entries.append({
+            "date": ob.opening_date, "kind": VENDOR_STATEMENT_OPENING_BALANCE, "document_id": ob.id,
+            "number": ob.number, "reference": ob.reference, "due_date": ob.due_date,
+            "debit": ZERO, "credit": ob.amount,
+        })
+    for bill in bills.filter(bill_date__gte=from_date, bill_date__lte=to_date).order_by():
+        entries.append({
+            "date": bill.bill_date, "kind": VENDOR_STATEMENT_BILL, "document_id": bill.id,
+            "number": bill.bill_number, "reference": bill.vendor_bill_number or bill.reference,
+            "due_date": bill.due_date,
+            "debit": ZERO, "credit": bill.payable_amount,
+        })
+    for credit in vendor_credits.filter(credit_date__gte=from_date, credit_date__lte=to_date).order_by():
+        entries.append({
+            "date": credit.credit_date, "kind": VENDOR_STATEMENT_VENDOR_CREDIT, "document_id": credit.id,
+            "number": credit.credit_number, "reference": credit.vendor_credit_number or credit.reference,
+            "due_date": None, "debit": credit.total, "credit": ZERO,
+        })
+    for payment in payments.filter(payment_date__gte=from_date, payment_date__lte=to_date).order_by():
+        entries.append({
+            "date": payment.payment_date, "kind": VENDOR_STATEMENT_PAYMENT, "document_id": payment.id,
+            "number": payment.payment_number, "reference": payment.reference,
+            "due_date": None, "debit": payment.amount, "credit": ZERO,
+        })
+    entries.sort(key=lambda e: (e["date"], _VENDOR_STATEMENT_KIND_ORDER[e["kind"]], e["number"] or ""))
+
+    balance = opening
+    for entry in entries:
+        balance = balance + entry["credit"] - entry["debit"]
+        entry["balance"] = balance
+
+    def total(kind, side):
+        return sum((e[side] for e in entries if e["kind"] == kind), ZERO)
+
+    return {
+        "vendor": {
+            "id": vendor.id,
+            "vendor_code": vendor.vendor_code,
+            "display_name": vendor.display_name,
+            "legal_name": vendor.legal_name,
+            "email": vendor.email,
+            "phone": vendor.phone,
+            "gstin": vendor.gstin,
+            "billing_address": vendor.billing_address,
+        },
+        "period": {"from_date": from_date, "to_date": to_date},
+        "opening_balance": opening,
+        "entries": entries,
+        "totals": {
+            "opening_balances": total(VENDOR_STATEMENT_OPENING_BALANCE, "credit"),
+            "billed": total(VENDOR_STATEMENT_BILL, "credit"),
+            "credited": total(VENDOR_STATEMENT_VENDOR_CREDIT, "debit"),
+            "paid": total(VENDOR_STATEMENT_PAYMENT, "debit"),
+        },
+        "closing_balance": balance,
+    }

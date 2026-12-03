@@ -361,7 +361,7 @@ def post_invoice(*, invoice_id, organization, actor=None) -> Invoice:
     # TCS is collected FROM the customer on top of the invoice, so it raises
     # what they owe: the receivable carries it, and the collected amount sits
     # as a liability until it is remitted.
-    receivable_amount = invoice.total + invoice.withholding_amount
+    receivable_amount = invoice.receivable_amount
     journal_lines = [{"account_id": invoice.receivable_account_id, "debit": receivable_amount}]
     for account_id, amount in revenue_by_account.items():
         if amount != 0:
@@ -512,7 +512,7 @@ def refresh_invoice_payment_status(*, invoice: Invoice, actor=None) -> Invoice:
     due = get_invoice_amount_due(invoice=invoice)
     if due <= 0:
         new_status = InvoiceStatus.PAID
-    elif due < invoice.total:
+    elif due < invoice.receivable_amount:
         new_status = InvoiceStatus.PARTIALLY_PAID
     else:
         new_status = InvoiceStatus.SENT

@@ -9,7 +9,7 @@ the Reports module is Phase 8, not this one).
 
 from decimal import Decimal
 
-from django.db.models import DecimalField, F, OuterRef, Subquery, Sum, Value
+from django.db.models import Case, DecimalField, ExpressionWrapper, F, OuterRef, Subquery, Sum, Value, When
 from django.db.models.functions import Coalesce
 
 _MONEY = DecimalField(max_digits=18, decimal_places=2)
@@ -89,7 +89,19 @@ def get_bill_amount_credited(*, bill) -> Decimal:
 
 
 def get_bill_amount_due(*, bill) -> Decimal:
-    return bill.total - get_bill_amount_paid(bill=bill) - get_bill_amount_credited(bill=bill)
+    """Measured against `Bill.payable_amount` (what posting credited to the
+    vendor's payable), never `total` - a TDS or reverse-charge bill is fully
+    settled once the vendor has been paid what they are actually owed."""
+    return bill.payable_amount - get_bill_amount_paid(bill=bill) - get_bill_amount_credited(bill=bill)
+
+
+def bill_payable_amount_expression():
+    """`Bill.payable_amount` as a SQL expression (parity tested)."""
+    return ExpressionWrapper(
+        F("total") - F("withholding_amount")
+        - Case(When(is_reverse_charge=True, then=F("tax_total")), default=Value(Decimal("0")), output_field=_MONEY),
+        output_field=_MONEY,
+    )
 
 
 def get_payment_unapplied_amount(*, payment) -> Decimal:
@@ -147,7 +159,7 @@ def annotate_bill_settlement(queryset):
     return queryset.annotate(
         amount_paid=Coalesce(Subquery(paid, output_field=_MONEY), Value(Decimal("0")), output_field=_MONEY),
         amount_credited=Coalesce(Subquery(credited, output_field=_MONEY), Value(Decimal("0")), output_field=_MONEY),
-    ).annotate(amount_due=F("total") - F("amount_paid") - F("amount_credited"))
+    ).annotate(amount_due=bill_payable_amount_expression() - F("amount_paid") - F("amount_credited"))
 
 # --- vendor opening balances (models/opening_balance.py) -----------------------------------------
 

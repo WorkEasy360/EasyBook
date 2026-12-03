@@ -35,6 +35,7 @@ from reports.api.views import (
     StockSummaryView,
     TrialBalanceView,
     VendorBalancesView,
+    VendorStatementView,
 )
 
 urlpatterns = [
@@ -60,6 +61,11 @@ urlpatterns = [
     path("reports/sales/by-item/", SalesByItemView.as_view(), name="reports-sales-by-item"),
     path("reports/payables/ageing/", APAgeingView.as_view(), name="reports-ap-ageing"),
     path("reports/payables/vendor-balances/", VendorBalancesView.as_view(), name="reports-vendor-balances"),
+    path(
+        "reports/payables/vendor-statement/<uuid:vendor_id>/",
+        VendorStatementView.as_view(),
+        name="reports-vendor-statement",
+    ),
     path("reports/payables/outstanding-bills/", OutstandingBillsView.as_view(), name="reports-outstanding-bills"),
     path("reports/payables/overdue-bills/", OverdueBillsView.as_view(), name="reports-overdue-bills"),
     path("reports/purchases/by-vendor/", PurchasesByVendorView.as_view(), name="reports-purchases-by-vendor"),

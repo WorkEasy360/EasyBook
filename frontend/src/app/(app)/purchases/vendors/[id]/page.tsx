@@ -155,6 +155,12 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
         }
         actions={
           <>
+            {/* The statement lists bills, vendor credits and payments, so it needs all three grants (the API checks the same). */}
+            {[PERMISSIONS.VIEW_BILLS, PERMISSIONS.VIEW_VENDOR_PAYMENTS, PERMISSIONS.VIEW_VENDOR_CREDITS].every((permission) =>
+              roleHasPermission(role, permission),
+            ) ? (
+              <LinkButton href={`/purchases/vendors/${vendor.id}/statement`}>Statement</LinkButton>
+            ) : null}
             {roleHasPermission(role, PERMISSIONS.MANAGE_VENDORS) ? (
               <LinkButton href={`/purchases/vendors/${vendor.id}/edit`}>Edit</LinkButton>
             ) : null}

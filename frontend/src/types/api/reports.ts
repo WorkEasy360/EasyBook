@@ -360,6 +360,50 @@ export interface CustomerStatement {
   currency: string | null;
 }
 
+/**
+ * GET /reports/payables/vendor-statement/<vendor_id>/?from_date&to_date (both or
+ * neither: fiscal year to date) — reports/selectors/payables.py::get_vendor_statement.
+ * What we owe the vendor: opening balances and bills (at the amount payable, net of
+ * TDS and reverse-charge tax) are credits; payments and vendor credits are debits.
+ */
+export type VendorStatementEntryKind = "opening_balance" | "bill" | "vendor_credit" | "payment";
+
+export interface VendorStatementEntry {
+  date: DateString;
+  kind: VendorStatementEntryKind;
+  document_id: UUID;
+  number: string;
+  reference: string;
+  due_date: DateString | null;
+  debit: DecimalString;
+  credit: DecimalString;
+  balance: DecimalString;
+}
+
+export interface VendorStatement {
+  vendor: {
+    id: UUID;
+    vendor_code: string;
+    display_name: string;
+    legal_name: string;
+    email: string;
+    phone: string;
+    gstin: string;
+    billing_address: Record<string, string> | null;
+  };
+  period: { from_date: DateString; to_date: DateString };
+  opening_balance: DecimalString;
+  entries: VendorStatementEntry[];
+  totals: {
+    opening_balances: DecimalString;
+    billed: DecimalString;
+    credited: DecimalString;
+    paid: DecimalString;
+  };
+  closing_balance: DecimalString;
+  currency: string | null;
+}
+
 /** GET /reports/payables/vendor-balances/ — no params, no totals. */
 export interface VendorBalanceRow {
   vendor_id: UUID;
