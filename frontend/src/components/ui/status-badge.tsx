@@ -13,7 +13,7 @@ import { Badge, type BadgeTone } from "./badge";
  * (spec §68).
  */
 
-interface StatusMeta {
+export interface StatusMeta {
   label: string;
   tone: BadgeTone;
   /** Shows the shape marker. On for states an accountant must not misread. */

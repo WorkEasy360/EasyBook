@@ -25,7 +25,23 @@ def get_fiscal_year_for_date(*, organization, posting_date) -> FiscalYear:
 
 
 def assert_period_open(fiscal_year: FiscalYear) -> None:
-    if fiscal_year.is_closed:
+    """Refuses a posting into a closed year.
+
+    Re-reads ``is_closed`` under a FOR SHARE row lock rather than trusting the
+    instance: close_fiscal_year takes FOR UPDATE on the same row, so a posting
+    in flight and a close of its year serialize - the close waits for the
+    posting to commit, or the posting waits for the close and then sees it.
+    Postings in the same year only share the lock, so they never block each
+    other. Must run inside the posting's transaction (post_journal is atomic).
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(
+            # accounts.FiscalYear's table; a literal, so nothing is interpolated into the SQL.
+            "SELECT is_closed FROM accounts_fiscalyear WHERE id = %s FOR SHARE",
+            [fiscal_year.pk],
+        )
+        row = cursor.fetchone()
+    if row is None or row[0]:
         raise ApplicationError(
             "This fiscal period is closed to new postings.", code="fiscal_period_closed"
         )
@@ -81,3 +97,66 @@ def create_fiscal_year(*, organization, start_date, end_date, actor=None) -> tup
 
 def current_fiscal_year(*, organization, today: datetime.date) -> FiscalYear | None:
     return FiscalYear.objects.filter(organization=organization, start_date__lte=today, end_date__gte=today).first()
+
+
+def _get_fiscal_year_for_update(*, fiscal_year_id, organization) -> FiscalYear:
+    try:
+        return FiscalYear.objects.select_for_update().get(id=fiscal_year_id, organization=organization)
+    except FiscalYear.DoesNotExist:
+        raise ApplicationError("Fiscal year not found.", code="fiscal_year_not_found", status_code=404)
+
+
+@transaction.atomic
+def close_fiscal_year(*, fiscal_year_id, organization, today: datetime.date, actor=None) -> FiscalYear:
+    """Locks a finished fiscal year against new postings (post_journal refuses
+    any posting dated inside it with ``fiscal_period_closed``). Every document
+    that posts - invoices, bills, payments, expenses, credit notes, stock
+    adjustments, manual journals - goes through post_journal, so this one flag
+    locks them all. Nothing already posted changes.
+
+    Only a year that has ended (``end_date`` before the organization's today)
+    can be closed: closing the current year would stop all of today's
+    bookkeeping. Closing an already-closed year is a no-op.
+    """
+    fiscal_year = _get_fiscal_year_for_update(fiscal_year_id=fiscal_year_id, organization=organization)
+    if fiscal_year.is_closed:
+        return fiscal_year
+    if fiscal_year.end_date >= today:
+        raise ApplicationError(
+            "A fiscal year can only be closed after it has ended.", code="fiscal_year_not_ended"
+        )
+    fiscal_year.is_closed = True
+    fiscal_year.save(update_fields=["is_closed", "updated_at"])
+    record_audit(
+        organization_id=organization.id,
+        actor=actor,
+        action=AuditLog.Action.UPDATE,
+        object_type="accounts.FiscalYear",
+        object_id=fiscal_year.id,
+        changes={"is_closed": {"from": False, "to": True}},
+    )
+    return fiscal_year
+
+
+@transaction.atomic
+def reopen_fiscal_year(*, fiscal_year_id, organization, reason: str, actor=None) -> FiscalYear:
+    """Unlocks a closed fiscal year so postings dated inside it are accepted
+    again. Deliberate and audited with the caller's reason: reopening lets
+    books that may already have been reported or filed change."""
+    reason = (reason or "").strip()
+    if not reason:
+        raise ApplicationError("Give a reason for reopening the fiscal year.", code="reopen_reason_required")
+    fiscal_year = _get_fiscal_year_for_update(fiscal_year_id=fiscal_year_id, organization=organization)
+    if not fiscal_year.is_closed:
+        return fiscal_year
+    fiscal_year.is_closed = False
+    fiscal_year.save(update_fields=["is_closed", "updated_at"])
+    record_audit(
+        organization_id=organization.id,
+        actor=actor,
+        action=AuditLog.Action.UPDATE,
+        object_type="accounts.FiscalYear",
+        object_id=fiscal_year.id,
+        changes={"is_closed": {"from": True, "to": False}, "reason": reason},
+    )
+    return fiscal_year

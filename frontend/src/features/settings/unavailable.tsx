@@ -10,12 +10,6 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
  */
 export const UNAVAILABLE_SETTINGS: Array<{ title: string; detail: string; endpoint: string; critical?: boolean }> = [
   {
-    title: "Closing fiscal years",
-    detail:
-      "Fiscal years are created during setup, but a finished year cannot be closed or reopened from the app, so posting into a past period is not locked.",
-    endpoint: "POST accounting/fiscal-years/{id}/close/ and /reopen/",
-  },
-  {
     title: "Tax settings",
     detail: "Tax rates, GST registration details and e-invoicing settings have no API.",
     endpoint: "tax/ API (tax/api/ has no routes)",

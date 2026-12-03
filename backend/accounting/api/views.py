@@ -18,7 +18,12 @@ from accounting.api.serializers import (
 from accounting.models.account import Account
 from accounting.models.journal import JournalEntry, JournalStatus
 from accounting.selectors import get_account_running_ledger, get_trial_balance
-from accounting.services.fiscal import create_fiscal_year, current_fiscal_year
+from accounting.services.fiscal import (
+    close_fiscal_year,
+    create_fiscal_year,
+    current_fiscal_year,
+    reopen_fiscal_year,
+)
 from accounting.services.posting import post_journal
 from accounts.models import FiscalYear
 from authz.permissions import HasOrgPermission
@@ -252,6 +257,37 @@ class FiscalYearListCreateView(OrganizationScopedMixin, generics.ListAPIView):
             organization=request.organization, actor=request.user, **serializer.validated_data
         )
         return Response(FiscalYearSerializer(fiscal_year).data, status=201 if created else 200)
+
+
+class FiscalYearCloseView(OrganizationScopedMixin, APIView):
+    """Locks an ended fiscal year against new postings (services/fiscal.py::close_fiscal_year).
+    MANAGE_ACCOUNTING: closing the books is accountants' work."""
+
+    permission_classes = [HasOrgPermission]
+    required_permission = Permission.MANAGE_ACCOUNTING
+
+    def post(self, request, pk):
+        fiscal_year = close_fiscal_year(
+            fiscal_year_id=pk, organization=request.organization,
+            today=_organization_today(request.organization), actor=request.user,
+        )
+        return Response(FiscalYearSerializer(fiscal_year).data)
+
+
+class FiscalYearReopenView(OrganizationScopedMixin, APIView):
+    """Unlocks a closed fiscal year. Owner only (MANAGE_ORGANIZATION), with a reason: it lets
+    books that may already have been reported or filed change."""
+
+    permission_classes = [HasOrgPermission]
+    required_permission = Permission.MANAGE_ORGANIZATION
+
+    def post(self, request, pk):
+        reason = request.data.get("reason", "") if hasattr(request.data, "get") else ""
+        fiscal_year = reopen_fiscal_year(
+            fiscal_year_id=pk, organization=request.organization,
+            reason=reason if isinstance(reason, str) else "", actor=request.user,
+        )
+        return Response(FiscalYearSerializer(fiscal_year).data)
 
 
 class FiscalYearSetupStatusView(OrganizationScopedMixin, APIView):
