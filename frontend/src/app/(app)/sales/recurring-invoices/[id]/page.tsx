@@ -23,6 +23,7 @@ import type { Account } from "@/types/api/accounting";
 import type { Item } from "@/types/api/items";
 import type { Warehouse } from "@/types/api/inventory";
 import type { Customer, RecurringInvoiceTemplate, RecurringInvoiceTemplateLine } from "@/types/api/sales";
+import { AuditHistory } from "@/features/shared/audit-history";
 
 export const metadata: Metadata = { title: "Recurring invoice" };
 
@@ -269,6 +270,7 @@ export default async function RecurringInvoiceDetailPage({ params }: { params: P
           </Link>
           .
         </p>
+        <AuditHistory objectType="sales.RecurringInvoiceTemplate" objectId={id} timeZone={session.timeZone} />
       </PageBody>
     </>
   );

@@ -193,9 +193,10 @@ export const NAVIGATION: NavSection[] = [
         label: "Audit Trail",
         href: "/accounting/audit",
         permissions: [PERMISSIONS.MANAGE_ORGANIZATION],
-        // BACKEND CONTRACT BLOCKER: the `audit` app has models and services
-        // but no api/ package and no entry in config/urls.py (spec §88).
-        blocked: "No audit REST API — backend/audit has no api/urls.py.",
+        // BACKEND CONTRACT BLOCKER: backend/audit serves only ONE document's
+        // history (audit/history/, shown as "History" on document pages). There
+        // is no organization-wide log endpoint (spec §88).
+        blocked: "No audit REST API for the organization-wide log — only per-document history (audit/history/).",
       },
       {
         label: "e-Invoices",

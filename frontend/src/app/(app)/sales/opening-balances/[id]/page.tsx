@@ -20,6 +20,7 @@ import { formatDate, formatDateTime } from "@/lib/datetime";
 import { money } from "@/lib/money";
 import type { Account } from "@/types/api/accounting";
 import type { Customer, CustomerOpeningBalance } from "@/types/api/sales";
+import { AuditHistory } from "@/features/shared/audit-history";
 
 export const metadata: Metadata = { title: "Opening balance" };
 
@@ -158,6 +159,7 @@ export default async function OpeningBalanceDetailPage({ params }: { params: Pro
             ? "A payment has been applied to this opening balance, so it can no longer be voided."
             : "An opening balance is not an invoice: it never counts as sales or GST."}
         </p>
+        <AuditHistory objectType="sales.CustomerOpeningBalance" objectId={id} timeZone={session.timeZone} />
       </PageBody>
     </>
   );

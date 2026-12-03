@@ -31,6 +31,7 @@ import type { Account } from "@/types/api/accounting";
 import type { Item } from "@/types/api/items";
 import type { Warehouse } from "@/types/api/inventory";
 import type { CreditNote, Customer, CustomerPayment, Invoice } from "@/types/api/sales";
+import { AuditHistory } from "@/features/shared/audit-history";
 
 export const metadata: Metadata = { title: "Invoice" };
 
@@ -354,6 +355,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
             />
           </Section>
         ) : null}
+        <AuditHistory objectType="sales.Invoice" objectId={id} timeZone={session.timeZone} />
       </PageBody>
     </>
   );

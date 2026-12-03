@@ -31,6 +31,7 @@ import type {
   Invoice,
   PaymentAllocation,
 } from "@/types/api/sales";
+import { AuditHistory } from "@/features/shared/audit-history";
 
 /** What an applied allocation settled, as it stands today: an invoice or a customer opening balance. */
 interface Settled {
@@ -289,6 +290,7 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
           </Link>
           .
         </p>
+        <AuditHistory objectType="sales.CustomerPayment" objectId={id} timeZone={session.timeZone} />
       </PageBody>
     </>
   );
