@@ -406,6 +406,11 @@ export interface CustomerPayment {
   notes: string;
   created_at: DateTimeString;
   updated_at: DateTimeString;
+  /**
+   * DETAIL only (CustomerPaymentDetailSerializer): unapplied credit still held,
+   * after refunds. Absent from list responses.
+   */
+  available_credit?: DecimalString;
 }
 
 /** sales.CustomerPaymentCreateSerializer */
@@ -465,6 +470,11 @@ export interface CreditNote extends DocumentTotals {
   voided_by: UUID | null;
   created_at: DateTimeString;
   updated_at: DateTimeString;
+  /**
+   * DETAIL only (CreditNoteDetailSerializer): the part not applied to its
+   * invoice, less refunds. "0" unless issued. Absent from list responses.
+   */
+  available_credit?: DecimalString;
 }
 
 /** sales.CreditNoteLineInputSerializer */
@@ -571,4 +581,42 @@ export interface RecurringInvoiceTemplateUpdateInput {
   notes?: string;
   terms?: string;
   lines?: PricedLineInput[];
+}
+
+// ------------------------------------------------------------------ refunds
+
+/**
+ * sales.CustomerRefundSerializer — money paid back out of credit held for a
+ * customer. Append-only: no update, no void. Exactly one source is set.
+ */
+export interface CustomerRefund {
+  id: UUID;
+  customer: UUID;
+  refund_number: string;
+  refund_date: DateString;
+  amount: DecimalString;
+  currency: string;
+  payment_method: PaymentMethod;
+  reference: string;
+  source_credit_note: UUID | null;
+  source_payment: UUID | null;
+  /** The bank/cash account the money left (credited). */
+  source_account: UUID;
+  /** The customer-credit liability released (debited), taken from the source. */
+  credit_account: UUID;
+  notes: string;
+  created_at: DateTimeString;
+  updated_at: DateTimeString;
+}
+
+/** sales.CustomerRefundCreateSerializer — exactly one of credit_note_id / payment_id. */
+export interface CustomerRefundInput {
+  credit_note_id?: UUID | null;
+  payment_id?: UUID | null;
+  refund_date: DateString;
+  amount: DecimalString;
+  source_account_id: UUID;
+  payment_method?: PaymentMethod;
+  reference?: string;
+  notes?: string;
 }

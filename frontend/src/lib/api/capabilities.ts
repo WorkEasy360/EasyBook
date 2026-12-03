@@ -53,6 +53,7 @@ export const LIST_CAPABILITIES: Record<string, ListCapabilities> = {
   "sales/deliveries": { ...NONE, filters: ["status", "customer"], defaultOrder: "challan date, newest first" },
   "sales/invoices": { ...NONE, filters: ["status", "customer"], defaultOrder: "invoice date, newest first" },
   "sales/payments": { ...NONE, filters: ["customer"], defaultOrder: "payment date, newest first" },
+  "sales/refunds": { ...NONE, filters: ["customer", "credit_note", "payment"], defaultOrder: "refund date, newest first" },
   "sales/credit-notes": { ...NONE, filters: ["status", "customer"], defaultOrder: "credit note date, newest first" },
   "sales/recurring-invoices": { ...NONE, filters: ["is_active", "customer"], defaultOrder: "next run date" },
 

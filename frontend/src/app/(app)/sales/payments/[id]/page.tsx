@@ -6,11 +6,14 @@ import { DetailList, PageBody, Section } from "@/components/ui/detail";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { Money } from "@/components/ui/money";
+import { LinkButton } from "@/components/ui/link-button";
 import { PrintButton } from "@/components/ui/print-button";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { INVOICE_STATUS, PAYMENT_METHOD_LABELS, StatusBadge } from "@/components/ui/status-badge";
 import { ErrorState, ForbiddenState } from "@/components/ui/states";
 import { PartyCard } from "@/features/documents/document-view";
+import { RefundsSection } from "@/features/sales/refunds-section";
+import { money } from "@/lib/money";
 import { serverApi, tryServer } from "@/lib/api/server";
 import { accountLabel, recordsById } from "@/lib/api/lookups";
 import { wholeList } from "@/lib/list-query";
@@ -19,14 +22,15 @@ import { PERMISSIONS, roleHasPermission } from "@/lib/authz/permissions";
 import { ApiError, referenceOf } from "@/lib/api/errors";
 import { formatDate, formatDateTime } from "@/lib/datetime";
 import type { Account } from "@/types/api/accounting";
-import type { Customer, CustomerPayment, Invoice, PaymentAllocation } from "@/types/api/sales";
+import type { Customer, CustomerPayment, CustomerRefund, Invoice, PaymentAllocation } from "@/types/api/sales";
 
 export const metadata: Metadata = { title: "Payment" };
 
 /**
  * Read-only: CustomerPaymentDetailView is a RetrieveAPIView and the model
  * refuses any update after insert (sales/models/payment.py), so there is no
- * edit, and no reversal endpoint either.
+ * edit, and no reversal endpoint either. Credit it still holds (its
+ * unapplied part, less refunds) can be refunded from here.
  */
 export default async function PaymentDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await requireSession();
@@ -58,7 +62,7 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
   const applied = payment.allocations.filter((allocation) => allocation.invoice !== null);
   const unapplied = payment.allocations.find((allocation) => allocation.invoice === null);
 
-  const [customer, invoices, accounts] = await Promise.all([
+  const [customer, invoices, accounts, refunds] = await Promise.all([
     roleHasPermission(role, PERMISSIONS.VIEW_CUSTOMERS)
       ? tryServer(() => serverApi.get<Customer>(`sales/customers/${payment.customer}`))
       : Promise.resolve(null),
@@ -68,7 +72,12 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
     canViewAccounting
       ? recordsById<Account>("accounting/accounts", [payment.destination_account])
       : Promise.resolve(new Map<string, Account>()),
+    unapplied
+      ? tryServer(() => serverApi.list<CustomerRefund>("sales/refunds", { query: { payment: payment.id, page_size: 50 } }))
+      : Promise.resolve(null),
   ]);
+  const available = payment.available_credit ?? "0";
+  const canRefund = roleHasPermission(role, PERMISSIONS.REFUND_CUSTOMER_CREDIT) && money(available).gt(0);
 
   const customerName = customer?.ok ? customer.data.display_name : null;
 
@@ -123,7 +132,14 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
         title={payment.payment_number}
         breadcrumbs={[{ label: "Payments received", href: "/sales/payments" }, { label: payment.payment_number }]}
         description={customerName ? `Received from ${customerName}` : undefined}
-        actions={<PrintButton />}
+        actions={
+          <>
+            {canRefund ? (
+              <LinkButton href={`/sales/refunds/new?payment=${payment.id}`}>Refund credit</LinkButton>
+            ) : null}
+            <PrintButton />
+          </>
+        }
       />
 
       <PageBody className="print-document">
@@ -134,7 +150,16 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
             value={
               unapplied ? <Money value={unapplied.amount} currency={payment.currency} /> : <Money value="0" currency={payment.currency} />
             }
-            hint={unapplied ? "Held as customer credit, not applied to any invoice." : "Fully applied to invoices."}
+            hint={
+              unapplied ? (
+                <>
+                  Not applied to any invoice. Still held after refunds:{" "}
+                  <Money value={available} currency={payment.currency} />
+                </>
+              ) : (
+                "Fully applied to invoices."
+              )
+            }
           />
         </StatGrid>
 
@@ -186,6 +211,14 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
             buildPageHref={() => `/sales/payments/${payment.id}`}
           />
         </Section>
+
+        {refunds ? (
+          <RefundsSection
+            result={refunds}
+            documentNumber={payment.payment_number}
+            listHref={`/sales/refunds?customer=${payment.customer}`}
+          />
+        ) : null}
 
         <p className="text-xs text-ink-500">
           A recorded payment cannot be edited or deleted. See{" "}

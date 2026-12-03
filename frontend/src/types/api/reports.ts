@@ -306,7 +306,7 @@ export interface CustomerBalanceRow {
  * credits are issued credit notes and payments; draft/void documents never
  * appear. `balance` on each entry is the running balance after it.
  */
-export type CustomerStatementEntryKind = "invoice" | "credit_note" | "payment";
+export type CustomerStatementEntryKind = "invoice" | "credit_note" | "payment" | "refund";
 
 export interface CustomerStatementEntry {
   date: DateString;
@@ -334,7 +334,7 @@ export interface CustomerStatement {
   period: { from_date: DateString; to_date: DateString };
   opening_balance: DecimalString;
   entries: CustomerStatementEntry[];
-  totals: { invoiced: DecimalString; credited: DecimalString; received: DecimalString };
+  totals: { invoiced: DecimalString; credited: DecimalString; received: DecimalString; refunded: DecimalString };
   closing_balance: DecimalString;
   currency: string | null;
 }

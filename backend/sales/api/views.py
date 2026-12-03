@@ -12,10 +12,14 @@ from core.models import IdempotencyKey
 from core.views import OrganizationScopedMixin
 from sales.api.serializers import (
     CreditNoteCreateSerializer,
+    CreditNoteDetailSerializer,
     CreditNoteLinesUpdateSerializer,
     CreditNoteSerializer,
     CustomerPaymentCreateSerializer,
+    CustomerPaymentDetailSerializer,
     CustomerPaymentSerializer,
+    CustomerRefundCreateSerializer,
+    CustomerRefundSerializer,
     CustomerSerializer,
     DeliveryChallanCreateSerializer,
     DeliveryChallanLinesUpdateSerializer,
@@ -42,6 +46,7 @@ from sales.models.invoice import Invoice, InvoiceStatus
 from sales.models.payment import CustomerPayment
 from sales.models.quote import Quote, QuoteStatus
 from sales.models.recurring_invoice import RecurringInvoiceTemplate
+from sales.models.refund import CustomerRefund
 from sales.models.sales_order import SalesOrder, SalesOrderStatus
 from sales.services.credit_notes import issue_credit_note, void_credit_note
 from sales.services.deliveries import cancel_delivery, dispatch_delivery, mark_delivered
@@ -440,6 +445,32 @@ def _hash_request_body(data) -> str:
     return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()
 
 
+def _create_idempotently(view, request, output_serializer):
+    """POST for an append-only financial fact with no DRAFT/POSTED status (payments, refunds): a
+    repeated ``Idempotency-Key`` with the same body replays the stored response instead of
+    recording the money movement twice (core.idempotency)."""
+    idempotency_key = request.headers.get("Idempotency-Key")
+    body_hash = _hash_request_body(request.data) if idempotency_key else None
+    if idempotency_key:
+        existing = IdempotencyKey.objects.filter(
+            key=idempotency_key, request_path=request.path, request_body_hash=body_hash
+        ).first()
+        if existing is not None:
+            return Response(existing.response_body, status=existing.response_status)
+
+    serializer = view.get_serializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    instance = serializer.save()
+    response = Response(output_serializer(instance).data, status=201)
+
+    if idempotency_key:
+        IdempotencyKey.objects.create(
+            organization=request.organization, key=idempotency_key, request_path=request.path,
+            request_body_hash=body_hash, response_status=response.status_code, response_body=response.data,
+        )
+    return response
+
+
 class CustomerPaymentListCreateView(OrganizationScopedMixin, generics.ListCreateAPIView):
     permission_classes = [HasOrgPermission]
 
@@ -458,31 +489,12 @@ class CustomerPaymentListCreateView(OrganizationScopedMixin, generics.ListCreate
         return qs
 
     def create(self, request, *args, **kwargs):
-        idempotency_key = request.headers.get("Idempotency-Key")
-        body_hash = _hash_request_body(request.data) if idempotency_key else None
-        if idempotency_key:
-            existing = IdempotencyKey.objects.filter(
-                key=idempotency_key, request_path=request.path, request_body_hash=body_hash
-            ).first()
-            if existing is not None:
-                return Response(existing.response_body, status=existing.response_status)
-
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        payment = serializer.save()
-        response = Response(CustomerPaymentSerializer(payment).data, status=201)
-
-        if idempotency_key:
-            IdempotencyKey.objects.create(
-                organization=request.organization, key=idempotency_key, request_path=request.path,
-                request_body_hash=body_hash, response_status=response.status_code, response_body=response.data,
-            )
-        return response
+        return _create_idempotently(self, request, CustomerPaymentSerializer)
 
 
 class CustomerPaymentDetailView(OrganizationScopedMixin, generics.RetrieveAPIView):
     permission_classes = [HasOrgPermission]
-    serializer_class = CustomerPaymentSerializer
+    serializer_class = CustomerPaymentDetailSerializer
     required_permission = Permission.VIEW_PAYMENTS
 
     def get_queryset(self):
@@ -518,7 +530,7 @@ class CreditNoteListCreateView(OrganizationScopedMixin, generics.ListCreateAPIVi
 
 class CreditNoteDetailView(OrganizationScopedMixin, generics.RetrieveUpdateAPIView):
     permission_classes = [HasOrgPermission]
-    serializer_class = CreditNoteSerializer
+    serializer_class = CreditNoteDetailSerializer
 
     @property
     def required_permission(self):
@@ -644,3 +656,38 @@ class RecurringInvoiceTemplateActivateView(_RecurringInvoiceTemplateTransitionVi
 
 class RecurringInvoiceTemplateDeactivateView(_RecurringInvoiceTemplateTransitionView):
     transition = staticmethod(deactivate_template)
+
+
+class CustomerRefundListCreateView(OrganizationScopedMixin, generics.ListCreateAPIView):
+    """Refunds of customer credit (services/refunds.py). Reading needs VIEW_PAYMENTS; recording one
+    needs REFUND_CUSTOMER_CREDIT, which Staff does not hold (money out - authz/roles.py)."""
+
+    permission_classes = [HasOrgPermission]
+
+    @property
+    def required_permission(self):
+        return Permission.VIEW_PAYMENTS if self.request.method == "GET" else Permission.REFUND_CUSTOMER_CREDIT
+
+    def get_serializer_class(self):
+        return CustomerRefundCreateSerializer if self.request.method == "POST" else CustomerRefundSerializer
+
+    def get_queryset(self):
+        qs = CustomerRefund.objects.all()
+        for param, field in (("customer", "customer_id"), ("credit_note", "source_credit_note_id"),
+                             ("payment", "source_payment_id")):
+            value = self.request.query_params.get(param)
+            if value:
+                qs = qs.filter(**{field: value})
+        return qs
+
+    def create(self, request, *args, **kwargs):
+        return _create_idempotently(self, request, CustomerRefundSerializer)
+
+
+class CustomerRefundDetailView(OrganizationScopedMixin, generics.RetrieveAPIView):
+    permission_classes = [HasOrgPermission]
+    serializer_class = CustomerRefundSerializer
+    required_permission = Permission.VIEW_PAYMENTS
+
+    def get_queryset(self):
+        return CustomerRefund.objects.all()

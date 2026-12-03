@@ -197,17 +197,33 @@ class CriticalPostsAreIdempotentTests(TestCase):
     posting are idempotent by state instead: re-posting a POSTED document is a
     no-op — accounting/tests/test_posting.py.)"""
 
-    CRITICAL_CREATE_VIEWS = {
-        "sales/api/views.py": "CustomerPaymentListCreateView",
-        "purchases/api/views.py": "VendorPaymentListCreateView",
-    }
+    CRITICAL_CREATE_VIEWS = [
+        ("sales/api/views.py", "CustomerPaymentListCreateView"),
+        ("sales/api/views.py", "CustomerRefundListCreateView"),
+        ("purchases/api/views.py", "VendorPaymentListCreateView"),
+    ]
+    # A view may delegate to its module's shared helper instead of reading the header itself,
+    # provided that helper does read it (checked below, so the delegation cannot hide a gap).
+    SHARED_HELPER = "_create_idempotently"
 
     def test_payment_creates_honour_idempotency_keys(self):
         missing = []
-        for rel, class_name in self.CRITICAL_CREATE_VIEWS.items():
+        for rel, class_name in self.CRITICAL_CREATE_VIEWS:
+            source = (BACKEND / rel).read_text(encoding="utf-8")
             tree = _parse(BACKEND / rel)
             classes = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)}
+            functions = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
             view = classes.get(class_name)
-            if view is None or "Idempotency-Key" not in ast.get_source_segment((BACKEND / rel).read_text(encoding="utf-8"), view):
+            if view is None:
+                missing.append(f"{rel}::{class_name}")
+                continue
+            view_source = ast.get_source_segment(source, view)
+            helper = functions.get(self.SHARED_HELPER)
+            delegates = (
+                f"{self.SHARED_HELPER}(" in view_source
+                and helper is not None
+                and "Idempotency-Key" in ast.get_source_segment(source, helper)
+            )
+            if "Idempotency-Key" not in view_source and not delegates:
                 missing.append(f"{rel}::{class_name}")
         self.assertEqual(missing, [])

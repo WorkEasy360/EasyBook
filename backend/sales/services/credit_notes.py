@@ -422,6 +422,11 @@ def void_credit_note(*, credit_note_id, organization, actor=None) -> CreditNote:
         raise ApplicationError(
             f"Cannot void a credit note in status '{credit_note.status}'.", code="credit_note_invalid_status"
         )
+    if credit_note.refunds.exists():
+        # Its credit was paid out: reversing the credit note would leave a refund with nothing behind it.
+        raise ApplicationError(
+            "This credit note has been refunded and cannot be voided.", code="credit_note_refunded"
+        )
 
     if credit_note.accounting_journal_id:
         reverse_journal(
