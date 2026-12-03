@@ -255,9 +255,17 @@ export interface InvoiceReportRow {
   status: string;
 }
 
-/** reports/selectors/payables.py :: _bill_row */
+/**
+ * reports/selectors/payables.py :: _bill_row / _opening_balance_row.
+ * AP ageing also lists vendor opening balances (document_type
+ * "opening_balance", bill_id null; bill_number/bill_date/total carry its VOB-
+ * number, opening date and amount); the outstanding/overdue bill reports list
+ * bills only.
+ */
 export interface BillReportRow {
-  bill_id: UUID;
+  document_type: "bill" | "opening_balance";
+  document_id: UUID;
+  bill_id: UUID | null;
   bill_number: string;
   vendor_id: UUID;
   vendor_name: string;

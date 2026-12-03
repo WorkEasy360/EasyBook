@@ -57,7 +57,10 @@ export const INVOICE_STATUS: Record<string, StatusMeta> = {
   void: { label: "Void", tone: "neutral" },
 };
 
-/** sales/models/opening_balance.py :: OpeningBalanceStatus */
+/**
+ * sales/models/opening_balance.py :: OpeningBalanceStatus, and the identical
+ * purchases/models/opening_balance.py :: VendorOpeningBalanceStatus.
+ */
 export const OPENING_BALANCE_STATUS: Record<string, StatusMeta> = {
   open: { label: "Open", tone: "info" },
   void: { label: "Void", tone: "neutral" },

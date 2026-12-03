@@ -42,8 +42,8 @@ export default async function OutstandingBillsPage() {
         columns={billReportColumns()}
         data={result.ok ? wholeList(result.data.rows) : undefined}
         error={result.ok ? null : (result.error as ApiError)}
-        getRowId={(row) => row.bill_id}
-        getRowHref={(row) => `/purchases/bills/${row.bill_id}`}
+        getRowId={(row) => row.document_id}
+        getRowHref={(row) => `/purchases/bills/${row.document_id}`}
         emptyTitle="No outstanding bills"
         emptyDescription="Every posted bill has been paid in full."
         page={1}

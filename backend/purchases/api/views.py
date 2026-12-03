@@ -48,6 +48,8 @@ from purchases.api.serializers import (
     VendorCreditCreateSerializer,
     VendorCreditLinesUpdateSerializer,
     VendorCreditSerializer,
+    VendorOpeningBalanceCreateSerializer,
+    VendorOpeningBalanceSerializer,
     VendorPaymentCreateSerializer,
     VendorPaymentSerializer,
     VendorSerializer,
@@ -55,14 +57,17 @@ from purchases.api.serializers import (
 from purchases.models.bill import Bill, BillStatus
 from purchases.models.expense import Expense, ExpenseStatus
 from purchases.models.goods_receipt import GoodsReceipt, GoodsReceiptStatus
+from purchases.models.opening_balance import VendorOpeningBalance
 from purchases.models.payment import VendorPayment
 from purchases.models.purchase_order import PurchaseOrder, PurchaseOrderStatus
 from purchases.models.recurring import RecurringBillTemplate, RecurringExpenseTemplate
 from purchases.models.vendor import Vendor
 from purchases.models.vendor_credit import VendorCredit, VendorCreditStatus
+from purchases.selectors import annotate_vendor_opening_balance_settlement
 from purchases.services.bills import post_bill
 from purchases.services.expenses import post_expense
 from purchases.services.goods_receipts import cancel_goods_receipt, receive_goods
+from purchases.services.opening_balances import void_vendor_opening_balance
 from purchases.services.purchase_orders import (
     approve_purchase_order,
     cancel_purchase_order,
@@ -101,6 +106,32 @@ def _hash_request_body(data) -> str:
     # serializer here is a plain input Serializer whose response comes from a
     # different read serializer.
     return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _create_idempotently(view, request, output_serializer):
+    """POST for an append-only financial fact with no DRAFT/POSTED status (vendor payments, opening
+    balances): a repeated ``Idempotency-Key`` with the same body replays the stored response
+    instead of recording the money movement twice (core.idempotency). Mirror of the sales helper."""
+    idempotency_key = request.headers.get("Idempotency-Key")
+    body_hash = _hash_request_body(request.data) if idempotency_key else None
+    if idempotency_key:
+        existing = IdempotencyKey.objects.filter(
+            key=idempotency_key, request_path=request.path, request_body_hash=body_hash
+        ).first()
+        if existing is not None:
+            return Response(existing.response_body, status=existing.response_status)
+
+    serializer = view.get_serializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    instance = serializer.save()
+    response = Response(output_serializer(instance).data, status=201)
+
+    if idempotency_key:
+        IdempotencyKey.objects.create(
+            organization=request.organization, key=idempotency_key, request_path=request.path,
+            request_body_hash=body_hash, response_status=response.status_code, response_body=response.data,
+        )
+    return response
 
 
 # ------------------------------------------------------------- vendors
@@ -569,26 +600,7 @@ class VendorPaymentListCreateView(OrganizationScopedMixin, generics.ListCreateAP
         return qs
 
     def create(self, request, *args, **kwargs):
-        idempotency_key = request.headers.get("Idempotency-Key")
-        body_hash = _hash_request_body(request.data) if idempotency_key else None
-        if idempotency_key:
-            existing = IdempotencyKey.objects.filter(
-                key=idempotency_key, request_path=request.path, request_body_hash=body_hash
-            ).first()
-            if existing is not None:
-                return Response(existing.response_body, status=existing.response_status)
-
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        payment = serializer.save()
-        response = Response(VendorPaymentSerializer(payment).data, status=201)
-
-        if idempotency_key:
-            IdempotencyKey.objects.create(
-                organization=request.organization, key=idempotency_key, request_path=request.path,
-                request_body_hash=body_hash, response_status=response.status_code, response_body=response.data,
-            )
-        return response
+        return _create_idempotently(self, request, VendorPaymentSerializer)
 
 
 class VendorPaymentDetailView(OrganizationScopedMixin, generics.RetrieveAPIView):
@@ -598,6 +610,58 @@ class VendorPaymentDetailView(OrganizationScopedMixin, generics.RetrieveAPIView)
 
     def get_queryset(self):
         return VendorPayment.objects.prefetch_related("allocations")
+
+
+# ------------------------------------------------- vendor opening balances
+
+
+class VendorOpeningBalanceListCreateView(OrganizationScopedMixin, generics.ListCreateAPIView):
+    """Payables carried over from before the books started (services/opening_balances.py).
+    Reading needs VIEW_BILLS (it is a payable, like a bill); recording one posts to an equity
+    account, so it needs MANAGE_ACCOUNTING."""
+
+    permission_classes = [HasOrgPermission]
+
+    @property
+    def required_permission(self):
+        return Permission.VIEW_BILLS if self.request.method == "GET" else Permission.MANAGE_ACCOUNTING
+
+    def get_serializer_class(self):
+        return (
+            VendorOpeningBalanceCreateSerializer if self.request.method == "POST"
+            else VendorOpeningBalanceSerializer
+        )
+
+    def get_queryset(self):
+        qs = annotate_vendor_opening_balance_settlement(VendorOpeningBalance.objects.all())
+        for param, field in (("vendor", "vendor_id"), ("status", "status")):
+            value = self.request.query_params.get(param)
+            if value:
+                qs = qs.filter(**{field: value})
+        return qs
+
+    def create(self, request, *args, **kwargs):
+        return _create_idempotently(self, request, VendorOpeningBalanceSerializer)
+
+
+class VendorOpeningBalanceDetailView(OrganizationScopedMixin, generics.RetrieveAPIView):
+    permission_classes = [HasOrgPermission]
+    serializer_class = VendorOpeningBalanceSerializer
+    required_permission = Permission.VIEW_BILLS
+
+    def get_queryset(self):
+        return annotate_vendor_opening_balance_settlement(VendorOpeningBalance.objects.all())
+
+
+class VendorOpeningBalanceVoidView(OrganizationScopedMixin, APIView):
+    permission_classes = [HasOrgPermission]
+    required_permission = Permission.MANAGE_ACCOUNTING
+
+    def post(self, request, pk):
+        opening_balance = void_vendor_opening_balance(
+            opening_balance_id=pk, organization=request.organization, actor=request.user
+        )
+        return Response(VendorOpeningBalanceSerializer(opening_balance).data)
 
 
 # ------------------------------------------------------ vendor credits

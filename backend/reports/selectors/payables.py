@@ -8,6 +8,11 @@ DATE FIELD USED FOR PURCHASE REPORTS: `Bill.bill_date` / `Expense.expense_date`
 
 AGEING BUCKETS: identical boundaries to AR (reports.selectors.receivables) —
 Current, 1-30, 31-60, 61-90, 90+ days past due_date.
+
+VENDOR OPENING BALANCES (purchases.VendorOpeningBalance) are payables too:
+AP ageing and vendor balances include the OPEN ones with an amount due (row
+``document_type`` "opening_balance", keyed by ``due_date`` like a bill). The
+outstanding/overdue BILL reports stay bills only.
 """
 
 import datetime
@@ -16,7 +21,12 @@ from decimal import Decimal
 
 from django.db.models import Count, Sum
 
-from purchases.selectors import get_bill_amount_due, get_outstanding_bills, get_overdue_bills
+from purchases.selectors import (
+    get_bill_amount_due,
+    get_outstanding_bills,
+    get_outstanding_vendor_opening_balances,
+    get_overdue_bills,
+)
 from reports.selectors.receivables import AGEING_BUCKETS, ageing_bucket
 
 ZERO = Decimal("0")
@@ -24,6 +34,8 @@ ZERO = Decimal("0")
 
 def _bill_row(bill) -> dict:
     return {
+        "document_type": "bill",
+        "document_id": bill.id,
         "bill_id": bill.id,
         "bill_number": bill.bill_number,
         "vendor_id": bill.vendor_id,
@@ -36,16 +48,44 @@ def _bill_row(bill) -> dict:
     }
 
 
+def _opening_balance_row(opening_balance) -> dict:
+    """A vendor opening balance in the ageing row shape. ``bill_id`` is None (it is not a bill);
+    ``bill_number``/``bill_date``/``total`` carry its number, opening date and amount so the row
+    reads like the others. ``amount_due`` comes from annotate_vendor_opening_balance_settlement."""
+    return {
+        "document_type": "opening_balance",
+        "document_id": opening_balance.id,
+        "bill_id": None,
+        "bill_number": opening_balance.number,
+        "vendor_id": opening_balance.vendor_id,
+        "vendor_name": opening_balance.vendor.display_name,
+        "bill_date": opening_balance.opening_date,
+        "due_date": opening_balance.due_date,
+        "total": opening_balance.amount,
+        "amount_due": opening_balance.amount_due,
+        "status": opening_balance.status,
+    }
+
+
+def _outstanding_payable_rows(*, organization) -> list[dict]:
+    """Every payable with something due: outstanding bills and vendor opening balances."""
+    rows = []
+    for bill in get_outstanding_bills(organization=organization):
+        row = _bill_row(bill)
+        if row["amount_due"] > ZERO:
+            rows.append(row)
+    rows.extend(
+        _opening_balance_row(ob) for ob in get_outstanding_vendor_opening_balances(organization=organization)
+    )
+    return rows
+
+
 def get_ap_ageing(*, organization, as_of=None) -> dict:
     as_of = as_of or datetime.date.today()
     buckets = {bucket: [] for bucket in AGEING_BUCKETS}
-    for bill in get_outstanding_bills(organization=organization):
-        amount_due = get_bill_amount_due(bill=bill)
-        if amount_due <= ZERO:
-            continue
-        days_overdue = (as_of - bill.due_date).days
-        row = {**_bill_row(bill), "days_overdue": max(days_overdue, 0)}
-        row["amount_due"] = amount_due
+    for row in _outstanding_payable_rows(organization=organization):
+        days_overdue = (as_of - row["due_date"]).days
+        row["days_overdue"] = max(days_overdue, 0)
         buckets[ageing_bucket(days_overdue)].append(row)
 
     for rows in buckets.values():
@@ -62,12 +102,9 @@ def get_ap_ageing(*, organization, as_of=None) -> dict:
 def get_vendor_balances(*, organization) -> list[dict]:
     balances = defaultdict(lambda: ZERO)
     names = {}
-    for bill in get_outstanding_bills(organization=organization):
-        amount_due = get_bill_amount_due(bill=bill)
-        if amount_due <= ZERO:
-            continue
-        balances[bill.vendor_id] += amount_due
-        names[bill.vendor_id] = bill.vendor.display_name
+    for row in _outstanding_payable_rows(organization=organization):
+        balances[row["vendor_id"]] += row["amount_due"]
+        names[row["vendor_id"]] = row["vendor_name"]
     rows = [
         {"vendor_id": vendor_id, "vendor_name": names[vendor_id], "balance": balance}
         for vendor_id, balance in balances.items()

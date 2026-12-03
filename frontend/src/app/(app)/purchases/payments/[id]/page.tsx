@@ -9,7 +9,7 @@ import { DataTable, type Column } from "@/components/ui/data-table";
 import { Money } from "@/components/ui/money";
 import { PrintButton } from "@/components/ui/print-button";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
-import { BILL_STATUS, PAYMENT_METHOD_LABELS, StatusBadge } from "@/components/ui/status-badge";
+import { BILL_STATUS, OPENING_BALANCE_STATUS, PAYMENT_METHOD_LABELS, StatusBadge } from "@/components/ui/status-badge";
 import { ErrorState, ForbiddenState } from "@/components/ui/states";
 import { PartyCard } from "@/features/documents/document-view";
 import { serverApi, tryServer } from "@/lib/api/server";
@@ -20,7 +20,13 @@ import { PERMISSIONS, roleHasPermission } from "@/lib/authz/permissions";
 import { ApiError, referenceOf } from "@/lib/api/errors";
 import { formatDate, formatDateTime } from "@/lib/datetime";
 import type { Account } from "@/types/api/accounting";
-import type { Bill, Vendor, VendorPayment, VendorPaymentAllocation } from "@/types/api/purchases";
+import type {
+  Bill,
+  Vendor,
+  VendorOpeningBalance,
+  VendorPayment,
+  VendorPaymentAllocation,
+} from "@/types/api/purchases";
 import { AuditHistory } from "@/features/shared/audit-history";
 
 export const metadata: Metadata = { title: "Vendor payment" };
@@ -59,13 +65,21 @@ export default async function VendorPaymentDetailPage({ params }: { params: Prom
   const selfHref = `/purchases/payments/${payment.id}`;
   const canViewAccounting = roleHasPermission(role, PERMISSIONS.VIEW_ACCOUNTING);
 
-  const [vendor, bills, accounts] = await Promise.all([
+  const canViewBills = roleHasPermission(role, PERMISSIONS.VIEW_BILLS);
+
+  const [vendor, bills, openings, accounts] = await Promise.all([
     roleHasPermission(role, PERMISSIONS.VIEW_VENDORS)
       ? tryServer(() => serverApi.get<Vendor>(`purchases/vendors/${payment.vendor}`))
       : Promise.resolve(null),
-    roleHasPermission(role, PERMISSIONS.VIEW_BILLS)
+    canViewBills
       ? recordsById<Bill>("purchases/bills", payment.allocations.map((allocation) => allocation.bill))
       : Promise.resolve(new Map<string, Bill>()),
+    canViewBills
+      ? recordsById<VendorOpeningBalance>(
+          "purchases/opening-balances",
+          payment.allocations.map((allocation) => allocation.opening_balance),
+        )
+      : Promise.resolve(new Map<string, VendorOpeningBalance>()),
     canViewAccounting
       ? recordsById<Account>("accounting/accounts", [payment.source_account])
       : Promise.resolve(new Map<string, Account>()),
@@ -73,11 +87,27 @@ export default async function VendorPaymentDetailPage({ params }: { params: Prom
 
   const vendorName = vendor?.ok ? vendor.data.display_name : null;
 
+  const none = <span className="text-ink-400">—</span>;
+
   const columns: Column<VendorPaymentAllocation>[] = [
     {
       key: "bill",
       header: "Applied to",
       cell: (allocation) => {
+        if (allocation.opening_balance) {
+          const opening = openings.get(allocation.opening_balance);
+          return (
+            <span>
+              <Link
+                href={`/purchases/opening-balances/${allocation.opening_balance}`}
+                className="tabular text-brand-700 hover:underline"
+              >
+                {opening?.number || "Opening balance"}
+              </Link>
+              <span className="block text-xs text-ink-500">Opening balance</span>
+            </span>
+          );
+        }
         if (!allocation.bill) {
           return (
             <span>
@@ -96,20 +126,28 @@ export default async function VendorPaymentDetailPage({ params }: { params: Prom
     },
     {
       key: "bill_date",
-      header: "Bill date",
+      header: "Date",
       hideBelow: "sm",
       cell: (allocation) => {
+        if (allocation.opening_balance) {
+          const opening = openings.get(allocation.opening_balance);
+          return opening ? formatDate(opening.opening_date) : none;
+        }
         const bill = allocation.bill ? bills.get(allocation.bill) : undefined;
-        return bill ? formatDate(bill.bill_date) : <span className="text-ink-400">—</span>;
+        return bill ? formatDate(bill.bill_date) : none;
       },
     },
     {
       key: "status",
-      header: "Bill status now",
+      header: "Status now",
       hideBelow: "md",
       cell: (allocation) => {
+        if (allocation.opening_balance) {
+          const opening = openings.get(allocation.opening_balance);
+          return opening ? <StatusBadge status={opening.status} map={OPENING_BALANCE_STATUS} size="sm" /> : none;
+        }
         const bill = allocation.bill ? bills.get(allocation.bill) : undefined;
-        return bill ? <StatusBadge status={bill.status} map={BILL_STATUS} size="sm" /> : <span className="text-ink-400">—</span>;
+        return bill ? <StatusBadge status={bill.status} map={BILL_STATUS} size="sm" /> : none;
       },
     },
     {

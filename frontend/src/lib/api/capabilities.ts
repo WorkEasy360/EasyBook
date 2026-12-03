@@ -69,6 +69,7 @@ export const LIST_CAPABILITIES: Record<string, ListCapabilities> = {
     defaultOrder: "expense date, newest first",
   },
   "purchases/payments": { ...NONE, filters: ["vendor"], defaultOrder: "payment date, newest first" },
+  "purchases/opening-balances": { ...NONE, filters: ["vendor", "status"], defaultOrder: "opening date, oldest first" },
   "purchases/vendor-credits": { ...NONE, filters: ["status", "vendor"], defaultOrder: "credit date, newest first" },
   "purchases/recurring-bills": { ...NONE, filters: ["is_active", "vendor"], defaultOrder: "next run date" },
   "purchases/recurring-expenses": { ...NONE, filters: ["is_active", "vendor"], defaultOrder: "next run date" },

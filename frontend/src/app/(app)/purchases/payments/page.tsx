@@ -72,10 +72,12 @@ export default async function VendorPaymentsPage({ searchParams }: { searchParam
     },
     {
       key: "bills",
-      header: "Bills",
+      header: "Documents",
       numeric: true,
       hideBelow: "md",
-      cell: (row) => row.allocations.filter((allocation) => allocation.bill !== null).length,
+      // Bills and vendor opening balances; the vendor-advance row (neither) is not counted.
+      cell: (row) =>
+        row.allocations.filter((allocation) => allocation.bill !== null || allocation.opening_balance !== null).length,
     },
     { key: "amount", header: "Amount", numeric: true, cell: (row) => <Money value={row.amount} currency={row.currency} strong /> },
   ];

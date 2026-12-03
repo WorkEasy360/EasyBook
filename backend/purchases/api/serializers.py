@@ -29,6 +29,7 @@ from items.models.item import Item
 from purchases.models.bill import Bill, BillLine
 from purchases.models.expense import Expense
 from purchases.models.goods_receipt import GoodsReceipt, GoodsReceiptLine
+from purchases.models.opening_balance import VendorOpeningBalance, VendorOpeningBalanceStatus
 from purchases.models.payment import VendorPayment, VendorPaymentAllocation
 from purchases.models.purchase_order import PurchaseOrder, PurchaseOrderLine
 from purchases.models.recurring import (
@@ -41,6 +42,7 @@ from purchases.models.vendor_credit import VendorCredit, VendorCreditLine, Vendo
 from purchases.services.bills import create_bill, create_bill_from_goods_receipt, replace_bill_lines, void_bill
 from purchases.services.expenses import create_expense, update_expense, void_expense
 from purchases.services.goods_receipts import create_goods_receipt, replace_receipt_lines
+from purchases.services.opening_balances import record_vendor_opening_balance
 from purchases.services.payments import record_vendor_payment
 from purchases.services.purchase_orders import create_purchase_order, replace_order_lines
 from purchases.services.recurring import (
@@ -517,7 +519,7 @@ class ExpenseVoidSerializer(serializers.Serializer):
 class VendorPaymentAllocationSerializer(serializers.ModelSerializer):
     class Meta:
         model = VendorPaymentAllocation
-        fields = ["id", "bill", "amount"]
+        fields = ["id", "bill", "opening_balance", "amount"]
         read_only_fields = fields
 
 
@@ -535,8 +537,16 @@ class VendorPaymentSerializer(serializers.ModelSerializer):
 
 
 class VendorPaymentAllocationInputSerializer(serializers.Serializer):
-    bill_id = serializers.UUIDField()
+    """Exactly one of ``bill_id`` / ``opening_balance_id``."""
+
+    bill_id = serializers.UUIDField(required=False, allow_null=True, default=None)
+    opening_balance_id = serializers.UUIDField(required=False, allow_null=True, default=None)
     amount = serializers.DecimalField(max_digits=18, decimal_places=2)
+
+    def validate(self, attrs):
+        if (attrs["bill_id"] is None) == (attrs["opening_balance_id"] is None):
+            raise serializers.ValidationError("Give exactly one of bill_id or opening_balance_id.")
+        return attrs
 
 
 class VendorPaymentCreateSerializer(serializers.Serializer):
@@ -557,6 +567,11 @@ class VendorPaymentCreateSerializer(serializers.Serializer):
         request = self.context["request"]
         allocations = [
             {"bill": _get_or_404(Bill, entry["bill_id"], "Bill"), "amount": entry["amount"]}
+            if entry["bill_id"]
+            else {
+                "opening_balance": _get_or_404(VendorOpeningBalance, entry["opening_balance_id"], "Opening balance"),
+                "amount": entry["amount"],
+            }
             for entry in validated_data.pop("allocations")
         ]
         return record_vendor_payment(
@@ -567,6 +582,63 @@ class VendorPaymentCreateSerializer(serializers.Serializer):
             allocations=allocations,
             actor=request.user,
             **validated_data,
+        )
+
+
+# ------------------------------------------------- vendor opening balances
+
+
+class VendorOpeningBalanceSerializer(serializers.ModelSerializer):
+    """``amount_paid``/``amount_due`` come from annotate_vendor_opening_balance_settlement on the
+    view's queryset (zero due once void)."""
+
+    amount_paid = serializers.SerializerMethodField()
+    amount_due = serializers.SerializerMethodField()
+
+    class Meta:
+        model = VendorOpeningBalance
+        fields = [
+            "id", "vendor", "number", "status", "reference", "opening_date", "due_date", "amount", "currency",
+            "payable_account", "contra_account", "accounting_journal", "notes", "amount_paid", "amount_due",
+            "voided_at", "created_at", "updated_at",
+        ]
+        read_only_fields = fields
+
+    def _paid(self, opening_balance):
+        paid = getattr(opening_balance, "amount_paid", None)
+        if paid is None:
+            from purchases.selectors import get_vendor_opening_balance_amount_paid
+
+            paid = get_vendor_opening_balance_amount_paid(opening_balance=opening_balance)
+        return paid
+
+    def get_amount_paid(self, opening_balance) -> str:
+        return str(self._paid(opening_balance))
+
+    def get_amount_due(self, opening_balance) -> str:
+        if opening_balance.status == VendorOpeningBalanceStatus.VOID:
+            return str(Decimal("0.00"))
+        return str(opening_balance.amount - self._paid(opening_balance))
+
+
+class VendorOpeningBalanceCreateSerializer(serializers.Serializer):
+    vendor_id = serializers.UUIDField()
+    opening_date = serializers.DateField()
+    due_date = serializers.DateField(required=False, allow_null=True, default=None)
+    amount = serializers.DecimalField(max_digits=18, decimal_places=2)
+    payable_account_id = serializers.UUIDField()
+    contra_account_id = serializers.UUIDField()
+    currency = serializers.PrimaryKeyRelatedField(queryset=Currency.objects.all(), required=False, default=None)
+    reference = serializers.CharField(required=False, allow_blank=True, default="", max_length=255)
+    notes = serializers.CharField(required=False, allow_blank=True, default="")
+
+    def create(self, validated_data):
+        request = self.context["request"]
+        payable_account = _get_or_404(Account, validated_data.pop("payable_account_id"), "Account")
+        contra_account = _get_or_404(Account, validated_data.pop("contra_account_id"), "Account")
+        return record_vendor_opening_balance(
+            organization=request.organization, payable_account=payable_account,
+            contra_account=contra_account, actor=request.user, **validated_data,
         )
 
 

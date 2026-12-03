@@ -62,8 +62,10 @@ class VendorPayment(TenantScopedModel):
 
 
 class VendorPaymentAllocation(TenantScopedModel):
-    """One slice of a VendorPayment applied to a Bill — or, when `bill` is
-    null, an advance paid to the vendor and not yet matched to any bill
+    """One slice of a VendorPayment applied to a Bill, or to a
+    VendorOpeningBalance (a balance carried over from before these books) —
+    or, when both are null, an advance paid to the vendor and not yet matched
+    to any bill. Never both (database constraint)
     (the buy-side of sales' unapplied-credit rule: an overpayment becomes a
     vendor advance, never a negative bill balance and never a silent
     over-allocation). Append-only, like the payment it belongs to.
@@ -73,11 +75,19 @@ class VendorPaymentAllocation(TenantScopedModel):
     bill = models.ForeignKey(
         "purchases.Bill", null=True, blank=True, on_delete=models.PROTECT, related_name="payment_allocations"
     )
+    opening_balance = models.ForeignKey(
+        "purchases.VendorOpeningBalance", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="payment_allocations",
+    )
     amount = models.DecimalField(max_digits=18, decimal_places=2)
 
     class Meta:
         constraints = [
             models.CheckConstraint(condition=models.Q(amount__gt=0), name="vendor_payment_allocation_amount_positive"),
+            models.CheckConstraint(
+                condition=models.Q(bill__isnull=True) | models.Q(opening_balance__isnull=True),
+                name="vendor_payment_allocation_one_target",
+            ),
         ]
         indexes = [
             models.Index(fields=["organization", "bill"]),
@@ -85,7 +95,12 @@ class VendorPaymentAllocation(TenantScopedModel):
         ]
 
     def __str__(self):
-        target = f"bill:{self.bill_id}" if self.bill_id else "vendor_advance"
+        if self.bill_id:
+            target = f"bill:{self.bill_id}"
+        elif self.opening_balance_id:
+            target = f"opening_balance:{self.opening_balance_id}"
+        else:
+            target = "vendor_advance"
         return f"{self.payment_id}->{target}:{self.amount}"
 
     def save(self, *args, **kwargs):
