@@ -39,6 +39,7 @@ from reports.selectors.projects import get_project_profitability_report
 from reports.selectors.receivables import (
     get_ar_ageing,
     get_customer_balances,
+    get_customer_statement,
     get_outstanding_invoices_report,
     get_overdue_invoices_report,
     get_sales_by_customer,
@@ -359,6 +360,45 @@ class CustomerBalancesView(OrganizationScopedMixin, APIView):
         return _rows_response(
             request, rows, fieldnames=["customer_id", "customer_name", "balance"], filename="customer_balances.csv"
         )
+
+
+class CustomerStatementView(OrganizationScopedMixin, APIView):
+    """Statement of account for one customer (reports/selectors/receivables.py::get_customer_statement).
+    It lists invoices, credit notes and payments, so the caller must be able to read all three; a role
+    missing one is refused outright rather than shown a statement whose balance has silent gaps."""
+
+    permission_classes = [HasOrgPermission]
+    required_permission = Permission.VIEW_INVOICES
+
+    def get(self, request, customer_id):
+        from django.http import Http404
+        from rest_framework.exceptions import PermissionDenied
+
+        from authz.roles import role_has_permission
+        from sales.models.customer import Customer
+
+        role = request.membership.role
+        if not all(role_has_permission(role, p) for p in (Permission.VIEW_PAYMENTS, Permission.VIEW_CREDIT_NOTES)):
+            raise PermissionDenied()
+        customer = Customer.objects.filter(organization=request.organization, id=customer_id).first()
+        if customer is None:
+            raise Http404
+        today = _organization_today(request.organization)
+        from_date = parse_date(request.query_params.get("from_date"), param_name="from_date")
+        to_date = parse_date(request.query_params.get("to_date"), param_name="to_date")
+        if from_date is None or to_date is None:
+            if from_date is not None or to_date is not None:
+                raise ApplicationError("Give both from_date and to_date, or neither.", code="invalid_period")
+            fiscal_start, fiscal_end = _fiscal_year_bounds(request.organization, today)
+            from_date, to_date = fiscal_start, min(today, fiscal_end)
+        if from_date > to_date:
+            raise ApplicationError("from_date must not be after to_date.", code="invalid_period")
+        statement = get_customer_statement(
+            organization=request.organization, customer=customer, from_date=from_date, to_date=to_date
+        )
+        payload = to_json_safe(statement)
+        payload["currency"] = request.organization.default_currency_id
+        return Response(payload)
 
 
 class OutstandingInvoicesView(OrganizationScopedMixin, APIView):

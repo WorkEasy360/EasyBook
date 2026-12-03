@@ -29,6 +29,16 @@ test("creates a customer, reads it back, and edits it", async ({ page }) => {
   await page.waitForURL(/\/sales\/customers\/[0-9a-f-]{36}$/);
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   await expect(page.getByText("Net 45 days")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Payments received" })).toBeVisible();
+
+  // Its statement: a new customer opens and closes at zero with no lines.
+  await page.getByRole("main").getByRole("link", { name: "Statement", exact: true }).click();
+  await page.waitForURL(/\/sales\/customers\/[0-9a-f-]{36}\/statement$/);
+  await expect(page.getByRole("heading", { level: 1, name: `Statement — ${name}` })).toBeVisible();
+  await expect(page.getByText("No invoices, payments or credit notes in this period.")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Balance due" })).toBeVisible();
+  await page.getByRole("link", { name, exact: true }).click();
+  await page.waitForURL(/\/sales\/customers\/[0-9a-f-]{36}$/);
 
   // And it is in the list.
   await page.goto("/sales/customers");
