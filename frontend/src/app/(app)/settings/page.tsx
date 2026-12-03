@@ -9,6 +9,7 @@ import { monthName } from "@/features/settings/months";
 import { requireSession } from "@/lib/auth/context";
 import { PERMISSIONS, ROLE_LABELS, roleHasPermission, type Role } from "@/lib/authz/permissions";
 import { formatDateTime } from "@/lib/datetime";
+import { FiscalYearsCard } from "@/features/settings/fiscal-years";
 import { OrganizationSettingsForm } from "@/features/settings/organization-form";
 import { OPTIONAL_MODULES, enabledModules, type OptionalModule } from "@/lib/modules";
 
@@ -100,6 +101,8 @@ export default async function SettingsPage() {
             </CardBody>
           </Card>
         </div>
+
+        <FiscalYearsCard role={session.role} timeZone={session.timeZone} />
 
         <UnavailableSettingsCard />
       </PageBody>

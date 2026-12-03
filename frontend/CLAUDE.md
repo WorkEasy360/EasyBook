@@ -248,8 +248,8 @@ while the active organization has no fiscal year covering today.
 Also missing: tax/compliance REST APIs (tax rates, e-Invoice, e-Way Bill) and
 an organization-wide audit log (`blocked` in navigation.ts, test-enforced —
 per-document history exists: `features/shared/audit-history.tsx` over
-`audit/history/`, on every sales and purchases detail page); fiscal year close/reopen;
-member invite/role change; profile/password edit; email
+`audit/history/`, on every sales and purchases detail page); member invite/role
+change; profile/password edit; email
 verification and password reset (sign-up accepts any address unverified;
 `/forgot-password` is public in proxy.ts but has no page or API); number
 sequences; tax settings; organization default accounts (invoices need an

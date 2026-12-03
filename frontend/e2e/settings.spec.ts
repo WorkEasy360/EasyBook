@@ -23,7 +23,7 @@ test("settings pages show the organization, its members and the signed-in user",
   await expect(main.getByRole("textbox", { name: /Organization name/ })).toHaveValue("Frontend Test Co");
   // Fiscal years are set up during onboarding, so nothing blocks posting any more.
   await expect(main.getByRole("listitem").filter({ hasText: "Blocks posting" })).toHaveCount(0);
-  await expect(main.getByText("Closing fiscal years")).toBeVisible();
+  await expect(main.getByRole("table", { name: "Fiscal years" })).toBeVisible();
 
   await page.goto("/settings/members");
   await expectHeading(page, "Members");
@@ -133,4 +133,37 @@ test("the owner turns sales orders off and back on, and navigation and the order
     });
     expect(restored.ok()).toBe(true);
   }
+});
+
+test("an ended fiscal year is closed and reopened with a reason", async ({ page }) => {
+  test.setTimeout(120_000);
+  await signIn(page);
+
+  // A long-past year nothing posts into. Creating the identical range again
+  // returns the existing one, so the spec can run any number of times.
+  const created = await page.request.post("/api/bff/accounting/fiscal-years", {
+    data: { start_date: "2010-04-01", end_date: "2011-03-31" },
+  });
+  expect([200, 201]).toContain(created.status());
+  const year = (await created.json()) as { id: string; is_closed: boolean };
+  if (year.is_closed) {
+    const reopened = await page.request.post(`/api/bff/accounting/fiscal-years/${year.id}/reopen`, {
+      data: { reason: "Reset by the settings e2e spec" },
+    });
+    expect(reopened.ok()).toBe(true);
+  }
+
+  await page.goto("/settings");
+  const row = page.getByRole("table", { name: "Fiscal years" }).getByRole("row").filter({ hasText: "2010" });
+  await expect(row.getByText("Open", { exact: true })).toBeVisible();
+
+  await row.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Close fiscal year" }).click();
+  await expect(row.getByText("Closed", { exact: true })).toBeVisible();
+
+  await row.getByRole("button", { name: "Reopen" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel(/Reason for reopening/).fill("Late supplier bill");
+  await dialog.getByRole("button", { name: "Reopen fiscal year" }).click();
+  await expect(row.getByText("Open", { exact: true })).toBeVisible();
 });

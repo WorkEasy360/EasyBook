@@ -4,7 +4,9 @@ from accounting.api.views import (
     AccountDetailView,
     AccountLedgerView,
     AccountListCreateView,
+    FiscalYearCloseView,
     FiscalYearListCreateView,
+    FiscalYearReopenView,
     FiscalYearSetupStatusView,
     JournalEntryDetailView,
     JournalEntryListCreateView,
@@ -26,6 +28,13 @@ urlpatterns = [
         "accounting/fiscal-years/setup-status/",
         FiscalYearSetupStatusView.as_view(),
         name="accounting-fiscal-year-setup-status",
+    ),
+    path(
+        "accounting/fiscal-years/<uuid:pk>/close/", FiscalYearCloseView.as_view(), name="accounting-fiscal-year-close"
+    ),
+    path(
+        "accounting/fiscal-years/<uuid:pk>/reopen/", FiscalYearReopenView.as_view(),
+        name="accounting-fiscal-year-reopen",
     ),
     path("accounting/reports/trial-balance/", TrialBalanceView.as_view(), name="accounting-trial-balance"),
 ]

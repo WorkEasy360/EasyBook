@@ -10,7 +10,7 @@ OWNS
 - `services/journals.py` — DRAFT creation/line replacement (unbalanced allowed; posting is where balance is enforced).
 - `services/posting.py` — `post_journal()`, `reverse_journal()`: the ONLY authoritative posting path.
 - `services/opening_balances.py` — opening balances are an ordinary journal, nothing more.
-- `services/fiscal.py` — resolves/validates the fiscal period for a posting date (delegates to `accounts.FiscalYear`, does not duplicate it).
+- `services/fiscal.py` — resolves/validates the fiscal period for a posting date (delegates to `accounts.FiscalYear`, does not duplicate it). Period lock: `close_fiscal_year` (only a year whose `end_date` is before the organization's today — `fiscal_year_not_ended`; no-op if closed) and `reopen_fiscal_year` (reason required, kept in the audit entry). API `POST accounting/fiscal-years/<id>/close/` (MANAGE_ACCOUNTING) and `/reopen/` (MANAGE_ORGANIZATION — owner only). Every document posts through `post_journal`, so the one `is_closed` flag locks invoices, bills, payments, expenses, credit notes, stock adjustments and manual journals alike. `assert_period_open` re-reads `is_closed` under `SELECT ... FOR SHARE`; the close takes `FOR UPDATE` on the same row, so a close cannot slip between a posting's period check and its commit (`tests/test_fiscal.py::CloseWaitsForInFlightPostingTests`).
 - `selectors.py` — General Ledger and Trial Balance, computed on demand from posted `JournalLine`s.
 
 INVARIANTS
