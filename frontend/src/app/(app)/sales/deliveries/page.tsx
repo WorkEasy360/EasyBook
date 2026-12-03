@@ -17,6 +17,8 @@ import { formatDate } from "@/lib/datetime";
 import type { ApiError } from "@/lib/api/errors";
 import type { Warehouse } from "@/types/api/inventory";
 import type { Customer, DeliveryChallan } from "@/types/api/sales";
+import { moduleEnabled } from "@/lib/modules";
+import { ModuleOffNotice } from "@/features/settings/module-off-notice";
 
 export const metadata: Metadata = { title: "Delivery challans" };
 
@@ -35,7 +37,8 @@ export default async function DeliveriesPage({ searchParams }: { searchParams: P
     );
   }
 
-  const canManage = roleHasPermission(session.role, PERMISSIONS.MANAGE_DELIVERIES);
+  const moduleOn = moduleEnabled(session.organization, "delivery_challans");
+  const canManage = moduleOn && roleHasPermission(session.role, PERMISSIONS.MANAGE_DELIVERIES);
   const query = parseListQuery("/sales/deliveries", RESOURCE, params);
   const result = await tryServer(() => serverApi.list<DeliveryChallan>(RESOURCE, { query: query.apiParams }));
 
@@ -92,6 +95,7 @@ export default async function DeliveriesPage({ searchParams }: { searchParams: P
         }
       />
       <PageBody>
+        {moduleOn ? null : <ModuleOffNotice module="delivery_challans" />}
         <FilterBar
           groups={[
             {

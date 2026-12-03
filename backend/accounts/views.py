@@ -11,9 +11,13 @@ from accounts.serializers import (
     MembershipSerializer,
     OrganizationCreateSerializer,
     OrganizationSerializer,
+    OrganizationSettingsUpdateSerializer,
     RegisterSerializer,
     UserSerializer,
 )
+from accounts.services import update_organization_settings
+from authz.permissions import HasOrgPermission
+from authz.roles import Permission
 from core.exceptions import ApplicationError
 from core.views import AuthenticatedAPIView, OrganizationScopedMixin
 
@@ -111,3 +115,40 @@ class MembershipListView(OrganizationScopedMixin, APIView):
     def get(self, request):
         members = Membership.all_objects.filter(organization=request.organization, is_active=True).select_related("user")
         return Response(MembershipSerializer(members, many=True).data)
+
+
+class CurrentOrganizationView(OrganizationScopedMixin, APIView):
+    """``organizations/current/``: the active organization. Any member reads it; changing it (name,
+    legal name, optional modules - accounts.services.EDITABLE_ORGANIZATION_FIELDS) needs
+    MANAGE_ORGANIZATION."""
+
+    required_permission = Permission.MANAGE_ORGANIZATION
+
+    def get_permissions(self):
+        # Reading needs only membership, which OrganizationScopedMixin enforces (like members/);
+        # every write needs MANAGE_ORGANIZATION.
+        if self.request.method == "GET":
+            return super().get_permissions()
+        return [HasOrgPermission()]
+
+    def _payload(self, request):
+        organization = request.organization
+        organization._requesting_membership = request.membership
+        return OrganizationSerializer(organization).data
+
+    def get(self, request):
+        return Response(self._payload(request))
+
+    def patch(self, request):
+        serializer = OrganizationSettingsUpdateSerializer(data=request.data, partial=True)
+        # DRF ignores unknown keys; here an unknown key (currency, time zone...) is refused, not dropped.
+        unknown = sorted(set(request.data) - set(serializer.fields))
+        if unknown:
+            raise ApplicationError(
+                f"These fields cannot be changed here: {', '.join(unknown)}.", code="field_not_editable"
+            )
+        serializer.is_valid(raise_exception=True)
+        update_organization_settings(
+            organization=request.organization, changes=dict(serializer.validated_data), actor=request.user
+        )
+        return Response(self._payload(request))

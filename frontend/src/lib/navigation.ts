@@ -1,4 +1,5 @@
 import { PERMISSIONS, type Permission, type Role, roleHasAny } from "@/lib/authz/permissions";
+import type { OptionalModule } from "@/lib/modules";
 
 /**
  * The application's navigation model (WorkEasy360 Books upgrade, section 05).
@@ -34,6 +35,8 @@ export interface NavItem {
    * contract gap is auditable rather than silently dropped.
    */
   blocked?: string;
+  /** An optional module (lib/modules.ts): hidden while the organization has it turned off. */
+  module?: OptionalModule;
 }
 
 export interface NavSection {
@@ -83,8 +86,13 @@ export const NAVIGATION: NavSection[] = [
       { label: "Invoices", href: "/sales/invoices", permissions: [PERMISSIONS.VIEW_INVOICES] },
       { label: "Payments Received", href: "/sales/payments", permissions: [PERMISSIONS.VIEW_PAYMENTS] },
       { label: "Credit Notes", href: "/sales/credit-notes", permissions: [PERMISSIONS.VIEW_CREDIT_NOTES] },
-      { label: "Sales Orders", href: "/sales/orders", permissions: [PERMISSIONS.VIEW_ORDERS] },
-      { label: "Delivery Challans", href: "/sales/deliveries", permissions: [PERMISSIONS.VIEW_DELIVERIES] },
+      { label: "Sales Orders", href: "/sales/orders", permissions: [PERMISSIONS.VIEW_ORDERS], module: "sales_orders" },
+      {
+        label: "Delivery Challans",
+        href: "/sales/deliveries",
+        permissions: [PERMISSIONS.VIEW_DELIVERIES],
+        module: "delivery_challans",
+      },
       { label: "Projects", href: "/projects", permissions: [PERMISSIONS.VIEW_PROJECTS] },
       { label: "Timesheets", href: "/projects/timesheets", permissions: [PERMISSIONS.LOG_TIME] },
     ],
@@ -99,8 +107,18 @@ export const NAVIGATION: NavSection[] = [
       { label: "Expenses", href: "/purchases/expenses", permissions: [PERMISSIONS.VIEW_EXPENSES] },
       { label: "Payments Made", href: "/purchases/payments", permissions: [PERMISSIONS.VIEW_VENDOR_PAYMENTS] },
       { label: "Vendor Credits", href: "/purchases/vendor-credits", permissions: [PERMISSIONS.VIEW_VENDOR_CREDITS] },
-      { label: "Purchase Orders", href: "/purchases/orders", permissions: [PERMISSIONS.VIEW_PURCHASE_ORDERS] },
-      { label: "Goods Receipts", href: "/purchases/goods-receipts", permissions: [PERMISSIONS.VIEW_GOODS_RECEIPTS] },
+      {
+        label: "Purchase Orders",
+        href: "/purchases/orders",
+        permissions: [PERMISSIONS.VIEW_PURCHASE_ORDERS],
+        module: "purchase_orders",
+      },
+      {
+        label: "Goods Receipts",
+        href: "/purchases/goods-receipts",
+        permissions: [PERMISSIONS.VIEW_GOODS_RECEIPTS],
+        module: "goods_receipts",
+      },
     ],
   },
   {
@@ -242,13 +260,20 @@ function allowed(role: Role | null | undefined, permissions: Permission[]): bool
 
 /**
  * Filters the navigation down to what this role can reach, dropping blocked
- * routes and any section left with nothing in it.
+ * routes, optional modules the organization turned off, and any section left
+ * with nothing in it.
  */
-export function navigationForRole(role: Role | null | undefined): ResolvedSection[] {
+export function navigationForRole(
+  role: Role | null | undefined,
+  modules: Partial<Record<OptionalModule, boolean>> = {},
+): ResolvedSection[] {
   const sections: ResolvedSection[] = [];
 
   for (const section of NAVIGATION) {
-    const items = (section.items ?? []).filter((item) => !item.blocked && allowed(role, item.permissions));
+    const items = (section.items ?? []).filter(
+      (item) =>
+        !item.blocked && allowed(role, item.permissions) && (!item.module || modules[item.module] !== false),
+    );
     const href =
       section.href && allowed(role, SECTION_PERMISSIONS[section.href] ?? []) ? section.href : undefined;
     if (items.length === 0 && !href) continue;

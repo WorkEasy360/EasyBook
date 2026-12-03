@@ -84,6 +84,7 @@ export function QuoteConvertDialog({
   issueDate,
   defaults,
   converted,
+  salesOrdersEnabled = true,
 }: {
   quoteId: string;
   quoteNumber: string;
@@ -91,7 +92,10 @@ export function QuoteConvertDialog({
   defaults: QuoteConvertDefaults;
   /** Targets this quote has already been converted to, when known. */
   converted: { sales_order: boolean; invoice: boolean };
+  /** Off: the organization turned sales orders off, so only an invoice can be made. */
+  salesOrdersEnabled?: boolean;
 }) {
+  const orderAvailable = salesOrdersEnabled && !converted.sales_order;
   const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = React.useState(false);
@@ -109,7 +113,7 @@ export function QuoteConvertDialog({
   } = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: {
-      target: converted.invoice ? "sales_order" : "invoice",
+      target: converted.invoice && orderAvailable ? "sales_order" : "invoice",
       order_date: defaults.today,
       invoice_date: defaults.today,
       due_date: defaults.dueDate,
@@ -162,7 +166,7 @@ export function QuoteConvertDialog({
   }
 
   const formId = React.useId();
-  const bothUsed = converted.invoice && converted.sales_order;
+  const bothUsed = converted.invoice && !orderAvailable;
 
   return (
     <>
@@ -209,8 +213,8 @@ export function QuoteConvertDialog({
               <option value="invoice" disabled={converted.invoice}>
                 Invoice{converted.invoice ? " (already converted)" : ""}
               </option>
-              <option value="sales_order" disabled={converted.sales_order}>
-                Sales order{converted.sales_order ? " (already converted)" : ""}
+              <option value="sales_order" disabled={!orderAvailable}>
+                Sales order{converted.sales_order ? " (already converted)" : salesOrdersEnabled ? "" : " (turned off)"}
               </option>
             </Select>
           </FormField>

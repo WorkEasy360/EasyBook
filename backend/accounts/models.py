@@ -79,6 +79,14 @@ class Organization(TimeStampedModel):
     # Set when a Workeasy360 sign-in provisions it, or by staff with
     # `manage.py link_workeasy360_organization`; never from a request body.
     workeasy360_organization_id = models.UUIDField(null=True, blank=True, unique=True, editable=False)
+    # Optional document workflows (brief: Sales Orders/Delivery Challans and Purchase Orders/Goods
+    # Receipts are optional). Turning one off refuses NEW documents of that kind
+    # (accounts.services.assert_module_enabled); existing ones stay readable and can still be
+    # completed, cancelled or invoiced, so history is never lost.
+    sales_orders_enabled = models.BooleanField(default=True)
+    delivery_challans_enabled = models.BooleanField(default=True)
+    purchase_orders_enabled = models.BooleanField(default=True)
+    goods_receipts_enabled = models.BooleanField(default=True)
 
     def __str__(self):
         return self.name

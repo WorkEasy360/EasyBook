@@ -7,8 +7,10 @@ import { UnavailableSettingsCard } from "@/features/settings/unavailable";
 import { SettingsTabs } from "@/features/settings/tabs";
 import { monthName } from "@/features/settings/months";
 import { requireSession } from "@/lib/auth/context";
-import { ROLE_LABELS, type Role } from "@/lib/authz/permissions";
+import { PERMISSIONS, ROLE_LABELS, roleHasPermission, type Role } from "@/lib/authz/permissions";
 import { formatDateTime } from "@/lib/datetime";
+import { OrganizationSettingsForm } from "@/features/settings/organization-form";
+import { OPTIONAL_MODULES, enabledModules, type OptionalModule } from "@/lib/modules";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -17,13 +19,16 @@ export const metadata: Metadata = { title: "Settings" };
  * section decides what that role may see.
  *
  * The organization shown is the active one from GET organizations/ — already
- * loaded by requireSession, so no second request. It is read-only because no
- * endpoint updates an organization (BACKEND CONTRACT BLOCKER:
- * PATCH organizations/{id}/).
+ * loaded by requireSession, so no second request. The owner edits the name,
+ * legal name and optional workflows (PATCH organizations/current/); base
+ * currency, time zone, fiscal year start and GSTIN stay read-only because the
+ * backend refuses to change them once books exist.
  */
 export default async function SettingsPage() {
   const session = await requireSession();
   const organization = session.organization;
+  const canEdit = roleHasPermission(session.role, PERMISSIONS.MANAGE_ORGANIZATION);
+  const modules = enabledModules(organization);
 
   return (
     <>
@@ -32,12 +37,32 @@ export default async function SettingsPage() {
       <PageBody>
         <div className="grid gap-4 lg:grid-cols-3">
           <Card className="lg:col-span-2">
-            <CardHeader title="Organization profile" description="Read-only: organization details cannot be edited yet." />
-            <CardBody>
+            <CardHeader
+              title="Organization profile"
+              description={
+                canEdit
+                  ? "Base currency, time zone, fiscal year start and GSTIN cannot change once books exist."
+                  : "Only the organization's owner can change these settings."
+              }
+            />
+            <CardBody className="flex flex-col gap-6">
+              {canEdit ? <OrganizationSettingsForm organization={organization} /> : null}
               <DetailList
                 items={[
-                  { label: "Name", value: organization.name },
-                  { label: "Legal name", value: organization.legal_name || "—" },
+                  ...(canEdit
+                    ? []
+                    : [
+                        { label: "Name", value: organization.name },
+                        { label: "Legal name", value: organization.legal_name || "—" },
+                        {
+                          label: "Optional workflows",
+                          value:
+                            (Object.keys(OPTIONAL_MODULES) as OptionalModule[])
+                              .filter((module) => modules[module])
+                              .map((module) => OPTIONAL_MODULES[module].label)
+                              .join(", ") || "None",
+                        },
+                      ]),
                   { label: "GSTIN", value: organization.gstin ? <span className="tabular">{organization.gstin}</span> : "Not registered" },
                   { label: "Base currency", value: organization.default_currency },
                   { label: "Time zone", value: organization.timezone },

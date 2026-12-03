@@ -10,6 +10,8 @@ OWNS
 - `Currency` — global ISO 4217 reference data, not org-scoped.
 - `FiscalYear`, `NumberSequence` — org-scoped (`TenantScopedModel`), RLS-protected.
 - `services.py` — `allocate_sequence_number()`: atomic, lock-based number allocation.
+- Organization settings: `GET/PATCH organizations/current/` (`views.CurrentOrganizationView`). Any member reads; PATCH needs MANAGE_ORGANIZATION (owner) and changes ONLY `services.EDITABLE_ORGANIZATION_FIELDS` — name, legal name and the optional-module flags. An unknown key (currency, time zone, fiscal year start, GSTIN) is refused (`field_not_editable`), never silently dropped: those would re-date or re-value posted books. Every effective change is audited (`accounts.Organization`, `{field: {from, to}}`). A Workeasy360 `organization_name` is only a starting label and is never re-synced (sso/CLAUDE.md), so a rename here sticks.
+- Optional modules: `Organization.sales_orders_enabled` / `delivery_challans_enabled` / `purchase_orders_enabled` / `goods_receipts_enabled` (default on). `services.assert_module_enabled` is called at the top of `create_sales_order` (so quote→order conversion too), `create_delivery_challan`, `create_purchase_order` and `create_goods_receipt` (400 `module_disabled`). Nothing else checks it: existing documents stay readable and can still be confirmed, dispatched, received, cancelled or invoiced, so turning a module off never strands or hides history.
 
 DOES NOT OWN
 - Role/permission definitions (`authz.roles`).
@@ -27,6 +29,7 @@ INVARIANTS
 
 TESTS
 - `accounts/tests/test_auth.py` — registration, login, org creation grants Owner role.
+- `accounts/tests/test_organization_settings.py` — settings read/write, owner-only, refused fields, audit, module guards.
 - `accounts/tests/test_number_sequence.py` — sequential + concurrent allocation uniqueness (uses `TransactionTestCase`, real threads/connections — required for `select_for_update` to actually contend).
 
 SECURITY

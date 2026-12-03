@@ -15,6 +15,8 @@ import { PERMISSIONS, roleHasPermission } from "@/lib/authz/permissions";
 import { formatDate } from "@/lib/datetime";
 import type { ApiError } from "@/lib/api/errors";
 import type { GoodsReceipt, Vendor } from "@/types/api/purchases";
+import { moduleEnabled } from "@/lib/modules";
+import { ModuleOffNotice } from "@/features/settings/module-off-notice";
 
 export const metadata: Metadata = { title: "Goods receipts" };
 
@@ -33,7 +35,8 @@ export default async function GoodsReceiptsPage({ searchParams }: { searchParams
     );
   }
 
-  const canCreate = roleHasPermission(session.role, PERMISSIONS.MANAGE_GOODS_RECEIPTS);
+  const moduleOn = moduleEnabled(session.organization, "goods_receipts");
+  const canCreate = moduleOn && roleHasPermission(session.role, PERMISSIONS.MANAGE_GOODS_RECEIPTS);
   const query = parseListQuery("/purchases/goods-receipts", RESOURCE, params);
   const result = await tryServer(() => serverApi.list<GoodsReceipt>(RESOURCE, { query: query.apiParams }));
 
@@ -87,6 +90,7 @@ export default async function GoodsReceiptsPage({ searchParams }: { searchParams
         }
       />
       <PageBody>
+        {moduleOn ? null : <ModuleOffNotice module="goods_receipts" />}
         <FilterBar
           groups={[
             { key: "status", label: "Status", value: query.filters["status"] ?? "", options: statusOptions(GOODS_RECEIPT_STATUS) },

@@ -199,6 +199,18 @@ geometry only), `links.ts`. A `null` panel means the role cannot read its
 source: hide it, never show zeros. Notifications, Help, plan name/validity and
 the invoice-template checklist step have no API and are not rendered.
 
+## ORGANIZATION SETTINGS AND OPTIONAL MODULES
+
+`/settings` gives the owner (MANAGE_ORGANIZATION) `features/settings/organization-form.tsx`
+over `PATCH organizations/current/`: name, legal name and the four optional
+workflows only — the backend refuses currency, time zone, fiscal year start and
+GSTIN (`field_not_editable`). `src/lib/modules.ts` reads the flags from
+`session.organization` (a missing flag counts as on): a turned-off module's nav
+entry is hidden (`navigationForRole(role, enabledModules(org))`), its list shows
+`ModuleOffNotice` and no "New", and shortcuts into it disappear (quote
+conversion, "Create delivery challan", "Receive goods", PO buttons). Existing
+documents stay reachable and completable — the backend refuses only new ones.
+
 ## API CONTRACT
 
 - Pagination: `{count, next, previous, results}`, `?page=`, `?page_size=`
@@ -236,8 +248,8 @@ while the active organization has no fiscal year covering today.
 Also missing: tax/compliance REST APIs (tax rates, e-Invoice, e-Way Bill) and
 an organization-wide audit log (`blocked` in navigation.ts, test-enforced —
 per-document history exists: `features/shared/audit-history.tsx` over
-`audit/history/`, on every sales detail page); organization
-profile edit; member invite/role change; profile/password edit; email
+`audit/history/`, on every sales detail page); fiscal year close/reopen;
+member invite/role change; profile/password edit; email
 verification and password reset (sign-up accepts any address unverified;
 `/forgot-password` is public in proxy.ts but has no page or API); number
 sequences; tax settings; organization default accounts (invoices need an

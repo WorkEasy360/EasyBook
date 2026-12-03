@@ -7,6 +7,7 @@ import { OrgProvider } from "@/components/providers/org-provider";
 import { ToastProvider } from "@/components/ui/toast";
 import { PERMISSIONS, ROLE_LABELS, roleHasPermission, type Role } from "@/lib/authz/permissions";
 import { managePlanUrl } from "@/lib/workeasy360-links";
+import { enabledModules } from "@/lib/modules";
 
 /**
  * Layout for every authenticated route.
@@ -18,7 +19,7 @@ import { managePlanUrl } from "@/lib/workeasy360-links";
  */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await requireSession();
-  const sections = navigationForRole(session.role);
+  const sections = navigationForRole(session.role, enabledModules(session.organization));
   // A deployment setting, so a short cache keeps it off every page's path.
   const { workeasy360SignOut } = await readSignInMethods({ revalidateSeconds: 300 });
 

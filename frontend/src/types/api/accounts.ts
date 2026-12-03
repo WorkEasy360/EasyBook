@@ -39,9 +39,27 @@ export interface Organization {
    */
   gstin: string | null;
   is_active: boolean;
+  /**
+   * Optional document workflows (organizations/current/ PATCH, owner only).
+   * Off refuses NEW documents of that kind; existing ones stay usable.
+   */
+  sales_orders_enabled: boolean;
+  delivery_challans_enabled: boolean;
+  purchase_orders_enabled: boolean;
+  goods_receipts_enabled: boolean;
   /** The requesting user's role in THIS organization. Null if unresolvable. */
   role: Role | null;
   created_at: DateTimeString;
+}
+
+/** PATCH organizations/current/ (owner only). Any other key is refused with `field_not_editable`. */
+export interface OrganizationSettingsInput {
+  name?: string;
+  legal_name?: string;
+  sales_orders_enabled?: boolean;
+  delivery_challans_enabled?: boolean;
+  purchase_orders_enabled?: boolean;
+  goods_receipts_enabled?: boolean;
 }
 
 /**

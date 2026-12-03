@@ -33,6 +33,7 @@ import { formatDate, formatDateTime } from "@/lib/datetime";
 import type { Item } from "@/types/api/items";
 import type { Warehouse } from "@/types/api/inventory";
 import type { Bill, GoodsReceipt, PurchaseOrder, PurchaseOrderMatch, Vendor } from "@/types/api/purchases";
+import { moduleEnabled } from "@/lib/modules";
 
 export const metadata: Metadata = { title: "Purchase order" };
 
@@ -111,6 +112,7 @@ export default async function PurchaseOrderDetailPage({
   const isDraft = status === "draft";
   const receivable = status === "approved" || status === "partially_received";
   const canManage = roleHasPermission(role, PERMISSIONS.MANAGE_PURCHASE_ORDERS);
+  const receiptsOn = moduleEnabled(session.organization, "goods_receipts");
 
   const receiptColumns: Column<GoodsReceipt>[] = [
     { key: "number", header: "Receipt", cell: (row) => <span className="tabular">{row.receipt_number}</span> },
@@ -182,7 +184,7 @@ export default async function PurchaseOrderDetailPage({
                 successTitle="Purchase order closed"
               />
             ) : null}
-            {receivable && hasOutstanding && roleHasPermission(role, PERMISSIONS.MANAGE_GOODS_RECEIPTS) ? (
+            {receiptsOn && receivable && hasOutstanding && roleHasPermission(role, PERMISSIONS.MANAGE_GOODS_RECEIPTS) ? (
               <LinkButton href={`/purchases/goods-receipts/new?order=${order.id}`}>Receive goods</LinkButton>
             ) : null}
             {(receivable || status === "received") && hasOutstanding && roleHasPermission(role, PERMISSIONS.CREATE_BILL) ? (
