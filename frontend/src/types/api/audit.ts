@@ -36,6 +36,7 @@ export type AuditedObjectType =
   | "purchases.PurchaseOrder"
   | "purchases.GoodsReceipt"
   | "purchases.Bill"
+  | "purchases.VendorOpeningBalance"
   | "purchases.Expense"
   | "purchases.VendorPayment"
   | "purchases.VendorCredit"

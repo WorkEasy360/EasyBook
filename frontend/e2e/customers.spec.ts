@@ -54,7 +54,9 @@ test("creates a customer, reads it back, and edits it", async ({ page }) => {
   await page.getByRole("button", { name: "Save changes" }).click();
 
   await page.waitForURL(/\/sales\/customers\/[0-9a-f-]{36}$/);
-  await expect(page.getByText("+91 98765 43210")).toBeVisible();
+  // exact: the customer's History list also shows the change ("Phone: +91 …").
+  await expect(page.getByText("+91 98765 43210", { exact: true })).toBeVisible();
+  await expect(page.getByRole("list", { name: "History" }).getByText("Phone: +91 98765 43210")).toBeVisible();
 });
 
 test("reports the server's validation error rather than inventing one", async ({ page }) => {

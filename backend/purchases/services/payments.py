@@ -13,9 +13,10 @@ from core.enums import PaymentMethod
 from core.exceptions import ApplicationError
 from purchases.accounting_bridge import post_purchase_journal
 from purchases.models.bill import Bill, BillStatus
+from purchases.models.opening_balance import VendorOpeningBalance, VendorOpeningBalanceStatus
 from purchases.models.payment import VendorPayment, VendorPaymentAllocation
 from purchases.models.vendor import Vendor
-from purchases.selectors import get_bill_amount_due
+from purchases.selectors import get_bill_amount_due, get_vendor_opening_balance_amount_due
 from purchases.services.bills import refresh_bill_payment_status
 
 VENDOR_PAYMENT_NUMBER_SEQUENCE_KEY = "vendor_payment"
@@ -47,7 +48,7 @@ def record_vendor_payment(
     actor=None,
 ) -> VendorPayment:
     """Records one payment to a vendor and allocates it across one or more
-    bills in a single atomic operation — the mirror of
+    bills (or vendor opening balances) in a single atomic operation — the mirror of
     sales.services.payments.record_payment.
 
     Any amount not explicitly allocated becomes a vendor advance (a
@@ -73,13 +74,57 @@ def record_vendor_payment(
     assert_base_currency(organization=organization, currency=currency)
 
     locked_bills = {}
+    locked_opening_balances = {}
     allocated_total = Decimal("0")
     validated_allocations = []
     for entry in allocations:
-        bill_id = entry["bill"].id
         alloc_amount = entry["amount"]
         if alloc_amount <= 0:
             raise ApplicationError("Allocation amount must be positive.", code="allocation_amount_invalid")
+        if ("bill" in entry) == ("opening_balance" in entry):
+            raise ApplicationError(
+                "Each allocation targets exactly one bill or one opening balance.", code="allocation_target_invalid"
+            )
+
+        if "opening_balance" in entry:
+            opening_balance_id = entry["opening_balance"].id
+            opening_balance = locked_opening_balances.get(opening_balance_id)
+            if opening_balance is None:
+                try:
+                    opening_balance = VendorOpeningBalance.objects.select_for_update().get(
+                        id=opening_balance_id, organization=organization
+                    )
+                except VendorOpeningBalance.DoesNotExist:
+                    raise ApplicationError(
+                        "Opening balance not found.", code="opening_balance_not_found", status_code=404
+                    )
+                locked_opening_balances[opening_balance_id] = opening_balance
+            if opening_balance.vendor_id != vendor.id:
+                raise ApplicationError(
+                    "Opening balance does not belong to this vendor.", code="opening_balance_vendor_mismatch"
+                )
+            if opening_balance.status != VendorOpeningBalanceStatus.OPEN:
+                raise ApplicationError(
+                    "Cannot allocate a payment to a void opening balance.", code="opening_balance_not_payable"
+                )
+            already_allocated_here = sum(
+                (a["amount"] for a in validated_allocations if a.get("opening_balance") is opening_balance),
+                Decimal("0"),
+            )
+            due = get_vendor_opening_balance_amount_due(opening_balance=opening_balance) - already_allocated_here
+            if alloc_amount > due:
+                raise ApplicationError(
+                    f"Allocation ({alloc_amount}) exceeds the amount due on this opening balance ({due}).",
+                    code="over_allocation",
+                )
+            allocated_total += alloc_amount
+            validated_allocations.append(
+                {"opening_balance": opening_balance, "amount": alloc_amount,
+                 "payable_account_id": opening_balance.payable_account_id}
+            )
+            continue
+
+        bill_id = entry["bill"].id
 
         # Locked so two concurrent payments against the same bill can never
         # both succeed in over-allocating it — same pattern as
@@ -100,7 +145,7 @@ def record_vendor_payment(
             )
 
         already_allocated_here = sum(
-            (a["amount"] for a in validated_allocations if a["bill"].id == bill_id), Decimal("0")
+            (a["amount"] for a in validated_allocations if a.get("bill") is bill), Decimal("0")
         )
         due = get_bill_amount_due(bill=bill) - already_allocated_here
         if alloc_amount > due:
@@ -110,7 +155,9 @@ def record_vendor_payment(
             )
 
         allocated_total += alloc_amount
-        validated_allocations.append({"bill": bill, "amount": alloc_amount})
+        validated_allocations.append(
+            {"bill": bill, "amount": alloc_amount, "payable_account_id": bill.payable_account_id}
+        )
 
     if allocated_total > amount:
         raise ApplicationError(
@@ -141,7 +188,7 @@ def record_vendor_payment(
 
     debit_by_account = defaultdict(lambda: Decimal("0"))
     for entry in validated_allocations:
-        debit_by_account[entry["bill"].payable_account_id] += entry["amount"]
+        debit_by_account[entry["payable_account_id"]] += entry["amount"]
     if remainder > 0:
         debit_by_account[vendor_advance_account.id] += remainder
 
@@ -178,15 +225,16 @@ def record_vendor_payment(
     )
     for entry in validated_allocations:
         VendorPaymentAllocation.objects.create(
-            organization=organization, payment=payment, bill=entry["bill"], amount=entry["amount"]
+            organization=organization, payment=payment, bill=entry.get("bill"),
+            opening_balance=entry.get("opening_balance"), amount=entry["amount"],
         )
     if remainder > 0:
         VendorPaymentAllocation.objects.create(
             organization=organization, payment=payment, bill=None, amount=remainder
         )
 
-    for entry in validated_allocations:
-        refresh_bill_payment_status(bill=entry["bill"], actor=actor)
+    for bill in locked_bills.values():
+        refresh_bill_payment_status(bill=bill, actor=actor)
 
     record_audit(
         organization_id=organization.id,

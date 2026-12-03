@@ -99,7 +99,16 @@ export function billReportColumns<Row extends BillReportRow>(
     {
       key: "bill_number",
       header: "Bill",
-      cell: (row) => <span className="tabular">{row.bill_number || "Bill"}</span>,
+      // AP ageing also carries vendor opening balances (document_type), labelled as such.
+      cell: (row) =>
+        row.document_type === "opening_balance" ? (
+          <span>
+            <span className="tabular">{row.bill_number}</span>
+            <span className="block text-xs text-ink-500">Opening balance</span>
+          </span>
+        ) : (
+          <span className="tabular">{row.bill_number || "Bill"}</span>
+        ),
     },
     {
       key: "vendor_name",
@@ -137,7 +146,13 @@ export function billReportColumns<Row extends BillReportRow>(
       key: "status",
       header: "Status",
       hideBelow: "lg",
-      cell: (row) => <StatusBadge status={row.status} map={BILL_STATUS} size="sm" />,
+      cell: (row) => (
+        <StatusBadge
+          status={row.status}
+          map={row.document_type === "opening_balance" ? OPENING_BALANCE_STATUS : BILL_STATUS}
+          size="sm"
+        />
+      ),
     },
     {
       key: "total",

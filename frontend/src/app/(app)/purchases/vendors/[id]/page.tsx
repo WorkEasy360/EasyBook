@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { LinkButton } from "@/components/ui/link-button";
 import { Money } from "@/components/ui/money";
-import { BILL_STATUS, StatusBadge } from "@/components/ui/status-badge";
+import { BILL_STATUS, OPENING_BALANCE_STATUS, StatusBadge } from "@/components/ui/status-badge";
 import { ErrorState, ForbiddenState } from "@/components/ui/states";
 import { OverdueHint } from "@/features/documents/overdue-hint";
 import { AddressBlock } from "@/features/purchases/address-block";
@@ -20,13 +20,14 @@ import { PERMISSIONS, roleHasPermission } from "@/lib/authz/permissions";
 import { ApiError, referenceOf } from "@/lib/api/errors";
 import { formatDate, todayInZone } from "@/lib/datetime";
 import type { Account } from "@/types/api/accounting";
-import type { Bill, Vendor } from "@/types/api/purchases";
+import type { Bill, Vendor, VendorOpeningBalance } from "@/types/api/purchases";
 import { moduleEnabled } from "@/lib/modules";
 import { AuditHistory } from "@/features/shared/audit-history";
 
 export const metadata: Metadata = { title: "Vendor" };
 
 const RECENT = 10;
+const OPENINGS = 5;
 
 export default async function VendorDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await requireSession();
@@ -43,13 +44,19 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
   }
 
   const canViewBills = roleHasPermission(role, PERMISSIONS.VIEW_BILLS);
+  const canRecordOpeningBalance = roleHasPermission(role, PERMISSIONS.MANAGE_ACCOUNTING);
 
-  // In parallel: the bill list filters by the id from the URL and does not
-  // need the vendor record first.
-  const [vendorResult, billsResult] = await Promise.all([
+  // In parallel: the bill and opening balance lists filter by the id from the
+  // URL and do not need the vendor record first.
+  const [vendorResult, billsResult, openingsResult] = await Promise.all([
     tryServer(() => serverApi.get<Vendor>(`purchases/vendors/${id}`)),
     canViewBills
       ? tryServer(() => serverApi.list<Bill>("purchases/bills", { query: { vendor: id, page_size: RECENT } }))
+      : Promise.resolve(null),
+    canViewBills
+      ? tryServer(() =>
+          serverApi.list<VendorOpeningBalance>("purchases/opening-balances", { query: { vendor: id, page_size: OPENINGS } }),
+        )
       : Promise.resolve(null),
   ]);
 
@@ -69,6 +76,27 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
     ? await recordsById<Account>("accounting/accounts", [vendor.default_payable_account])
     : new Map<string, Account>();
   const today = todayInZone(session.timeZone);
+  // Shown when there is something to show, or when this member can add one.
+  const showOpenings =
+    openingsResult !== null &&
+    (canRecordOpeningBalance || !openingsResult.ok || openingsResult.data.count > 0);
+
+  const openingColumns: Column<VendorOpeningBalance>[] = [
+    { key: "number", header: "Number", cell: (row) => <span className="tabular">{row.number}</span> },
+    { key: "opening_date", header: "Opening date", cell: (row) => <span className="tabular">{formatDate(row.opening_date)}</span> },
+    {
+      key: "status",
+      header: "Status",
+      hideBelow: "sm",
+      cell: (row) => <StatusBadge status={row.status} map={OPENING_BALANCE_STATUS} size="sm" />,
+    },
+    {
+      key: "amount_due",
+      header: "Balance due",
+      numeric: true,
+      cell: (row) => <Money value={row.amount_due} currency={row.currency} strong />,
+    },
+  ];
 
   const billColumns: Column<Bill>[] = [
     {
@@ -213,6 +241,34 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
               page={1}
               pageSize={RECENT}
               buildPageHref={() => `/purchases/bills?vendor=${vendor.id}`}
+            />
+          </Section>
+        ) : null}
+
+        {showOpenings && openingsResult ? (
+          <Section
+            title="Opening balances"
+            description="What you owed this vendor before you started using these books."
+            actions={
+              canRecordOpeningBalance ? (
+                <LinkButton href={`/purchases/opening-balances/new?vendor=${vendor.id}`} size="sm">
+                  Add opening balance
+                </LinkButton>
+              ) : null
+            }
+          >
+            <DataTable
+              caption={`Opening balances for ${vendor.display_name}`}
+              columns={openingColumns}
+              data={openingsResult.ok ? openingsResult.data : undefined}
+              error={openingsResult.ok ? null : (openingsResult.error as ApiError)}
+              getRowId={(row) => row.id}
+              getRowHref={(row) => `/purchases/opening-balances/${row.id}`}
+              emptyTitle="No opening balance"
+              emptyDescription="Add one if you owed this vendor money when you started using these books."
+              page={1}
+              pageSize={OPENINGS}
+              buildPageHref={() => `/purchases/opening-balances?vendor=${vendor.id}`}
             />
           </Section>
         ) : null}

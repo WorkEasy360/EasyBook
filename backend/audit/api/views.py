@@ -27,6 +27,7 @@ HISTORY_VIEW_PERMISSIONS: dict[str, str] = {
     "purchases.PurchaseOrder": Permission.VIEW_PURCHASE_ORDERS,
     "purchases.GoodsReceipt": Permission.VIEW_GOODS_RECEIPTS,
     "purchases.Bill": Permission.VIEW_BILLS,
+    "purchases.VendorOpeningBalance": Permission.VIEW_BILLS,
     "purchases.Expense": Permission.VIEW_EXPENSES,
     "purchases.VendorPayment": Permission.VIEW_VENDOR_PAYMENTS,
     "purchases.VendorCredit": Permission.VIEW_VENDOR_CREDITS,

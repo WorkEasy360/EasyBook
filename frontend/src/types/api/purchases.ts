@@ -402,12 +402,22 @@ export interface ExpenseUpdateInput {
 /** core/enums.py :: PaymentMethod */
 export type PaymentMethod = "cash" | "bank_transfer" | "cheque" | "card" | "upi" | "other";
 
-/** purchases.VendorPaymentAllocationSerializer. `bill: null` is the vendor-advance remainder. */
+/**
+ * purchases.VendorPaymentAllocationSerializer. An allocation settles a bill OR
+ * a vendor opening balance; the one row with both null is the vendor-advance
+ * remainder.
+ */
 export interface VendorPaymentAllocation {
   id: UUID;
   bill: UUID | null;
+  opening_balance: UUID | null;
   amount: DecimalString;
 }
+
+/** One vendor payment allocation as sent: exactly one of bill_id / opening_balance_id. */
+export type VendorPaymentAllocationInput =
+  | { bill_id: UUID; amount: DecimalString }
+  | { opening_balance_id: UUID; amount: DecimalString };
 
 /** purchases.VendorPaymentSerializer — every field read-only; payments are append-only. */
 export interface VendorPayment {
@@ -434,8 +444,11 @@ export interface VendorPaymentInput {
   amount: DecimalString;
   /** ASSET (bank/cash). */
   source_account_id: UUID;
-  /** Bills must be open or partially_paid (bill_not_payable) and not over-allocated. */
-  allocations?: Array<{ bill_id: UUID; amount: DecimalString }>;
+  /**
+   * Bills must be open or partially_paid (bill_not_payable), opening balances
+   * open (opening_balance_not_payable), and neither over-allocated.
+   */
+  allocations?: VendorPaymentAllocationInput[];
   /** ASSET. Required when amount exceeds the allocations (vendor_advance_account_required). */
   vendor_advance_account_id?: UUID | null;
   currency?: string;
@@ -732,4 +745,51 @@ export interface BillMatch {
   matched: boolean;
   exceptions: MatchExceptionCode[];
   lines: BillMatchLine[];
+}
+
+// --------------------------------------------------------- opening balances
+
+export type VendorOpeningBalanceStatus = "open" | "void";
+
+/**
+ * purchases.VendorOpeningBalanceSerializer — what the organization already
+ * owed a vendor when the books started. Posted to payables against an equity
+ * account; never a purchase, expense or GST input. `amount_paid`/`amount_due`
+ * are derived by the server (amount_due is 0 once void).
+ */
+export interface VendorOpeningBalance {
+  id: UUID;
+  vendor: UUID;
+  number: string;
+  status: VendorOpeningBalanceStatus;
+  reference: string;
+  opening_date: DateString;
+  due_date: DateString;
+  amount: DecimalString;
+  currency: string;
+  payable_account: UUID;
+  contra_account: UUID;
+  accounting_journal: UUID | null;
+  notes: string;
+  amount_paid: DecimalString;
+  amount_due: DecimalString;
+  voided_at: DateTimeString | null;
+  created_at: DateTimeString;
+  updated_at: DateTimeString;
+}
+
+/** purchases.VendorOpeningBalanceCreateSerializer */
+export interface VendorOpeningBalanceInput {
+  vendor_id: UUID;
+  opening_date: DateString;
+  /** Defaults to the opening date on the server; never before it. */
+  due_date?: DateString | null;
+  amount: DecimalString;
+  /** A liability (payable) account, e.g. Accounts Payable. */
+  payable_account_id: UUID;
+  /** An equity account, e.g. Opening Balance Equity. */
+  contra_account_id: UUID;
+  currency?: string;
+  reference?: string;
+  notes?: string;
 }

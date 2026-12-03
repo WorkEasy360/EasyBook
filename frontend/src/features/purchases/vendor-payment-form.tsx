@@ -11,7 +11,7 @@ import { FormError, FormField, Input, Select, Textarea } from "@/components/ui/f
 import { NumericInput } from "@/components/ui/numeric-input";
 import { TotalsPanel } from "@/components/ui/detail";
 import { Money } from "@/components/ui/money";
-import { BILL_STATUS, PAYMENT_METHOD_LABELS, StatusBadge } from "@/components/ui/status-badge";
+import { BILL_STATUS, OPENING_BALANCE_STATUS, PAYMENT_METHOD_LABELS, StatusBadge } from "@/components/ui/status-badge";
 import { ErrorState } from "@/components/ui/states";
 import { Spinner } from "@/components/ui/spinner";
 import { useToast } from "@/components/ui/toast";
@@ -24,8 +24,17 @@ import { formErrorOf, referenceOf } from "@/lib/api/errors";
 import { compare, isValidDecimal, money, toDecimalString } from "@/lib/money";
 import { formatDate, todayInZone } from "@/lib/datetime";
 import { serverFieldErrors } from "./form-errors";
+import { allocationInput, openingBalanceKey } from "./payment-allocation";
 import { allocationSummary, isPositive } from "./quantities";
-import type { Bill, PaymentMethod, Vendor, VendorPayment, VendorPaymentInput } from "@/types/api/purchases";
+import type {
+  Bill,
+  PaymentMethod,
+  Vendor,
+  VendorOpeningBalance,
+  VendorPayment,
+  VendorPaymentAllocationInput,
+  VendorPaymentInput,
+} from "@/types/api/purchases";
 
 /**
  * Record a payment to a vendor and allocate it across their open bills.
@@ -38,8 +47,9 @@ import type { Bill, PaymentMethod, Vendor, VendorPayment, VendorPaymentInput } f
  * first payment instead of paying twice.
  *
  * Only OPEN and PARTIALLY_PAID bills accept an allocation (bill_not_payable),
- * and never more than their balance due (over_allocation); the balance shown
- * per bill is the server's `amount_due`. Whatever is not allocated becomes a
+ * and OPEN vendor opening balances (opening_balance_not_payable), never more
+ * than their balance due (over_allocation); the balance shown per row is the
+ * server's `amount_due`. Whatever is not allocated becomes a
  * vendor advance and needs an asset account to hold it
  * (vendor_advance_account_required). The split shown here is an estimate of
  * that; the payment page afterwards shows the allocations the server made.
@@ -66,6 +76,50 @@ export interface VendorPaymentFormInitial {
   vendor_id?: string;
   /** Pre-allocate to this bill (from a bill page). */
   bill?: { id: string; amount_due: string } | null;
+  /** Pre-allocate to this vendor opening balance (from its page). */
+  openingBalance?: { id: string; amount_due: string } | null;
+}
+
+/** One row of the "apply to" table: an unpaid bill or an open vendor opening balance. */
+interface Payable {
+  /** Allocation key: the bill id, or openingBalanceKey(id). */
+  key: string;
+  kind: "bill" | "opening_balance";
+  label: string;
+  status: string;
+  vendorReference: string;
+  dueDate: string;
+  total: string;
+  amountDue: string;
+  currency: string;
+}
+
+function billPayable(bill: Bill): Payable {
+  return {
+    key: bill.id,
+    kind: "bill",
+    label: bill.bill_number || "Bill",
+    status: bill.status,
+    vendorReference: bill.vendor_bill_number,
+    dueDate: bill.due_date,
+    total: bill.total,
+    amountDue: bill.amount_due,
+    currency: bill.currency,
+  };
+}
+
+function openingBalancePayable(opening: VendorOpeningBalance): Payable {
+  return {
+    key: openingBalanceKey(opening.id),
+    kind: "opening_balance",
+    label: opening.number,
+    status: opening.status,
+    vendorReference: opening.reference,
+    dueDate: opening.due_date,
+    total: opening.amount,
+    amountDue: opening.amount_due,
+    currency: opening.currency,
+  };
 }
 
 export function VendorPaymentForm({ initial = {} }: { initial?: VendorPaymentFormInitial }) {
@@ -77,11 +131,15 @@ export function VendorPaymentForm({ initial = {} }: { initial?: VendorPaymentFor
     reference: null,
   });
 
-  const prefillBill = initial.bill ?? null;
-  // Allocation inputs, keyed by bill id. Held outside the form values because
-  // the set of bills changes with the vendor.
+  const prefill = initial.bill
+    ? { key: initial.bill.id, amount_due: initial.bill.amount_due }
+    : initial.openingBalance
+      ? { key: openingBalanceKey(initial.openingBalance.id), amount_due: initial.openingBalance.amount_due }
+      : null;
+  // Allocation inputs, keyed by bill id or openingBalanceKey(id). Held outside
+  // the form values because the set of payables changes with the vendor.
   const [allocations, setAllocations] = React.useState<Record<string, string>>(
-    prefillBill ? { [prefillBill.id]: toDecimalString(prefillBill.amount_due) } : {},
+    prefill ? { [prefill.key]: toDecimalString(prefill.amount_due) } : {},
   );
   const [allocationErrors, setAllocationErrors] = React.useState<Record<string, string>>({});
 
@@ -96,7 +154,7 @@ export function VendorPaymentForm({ initial = {} }: { initial?: VendorPaymentFor
     defaultValues: {
       vendor_id: initial.vendor_id ?? "",
       payment_date: todayInZone(org.timeZone),
-      amount: prefillBill ? toDecimalString(prefillBill.amount_due) : "",
+      amount: prefill ? toDecimalString(prefill.amount_due) : "",
       payment_method: "bank_transfer",
       reference: "",
       source_account_id: "",
@@ -119,31 +177,43 @@ export function VendorPaymentForm({ initial = {} }: { initial?: VendorPaymentFor
     { vendor: vendorId, status: "partially_paid", page_size: 200 },
     { enabled: Boolean(vendorId) },
   );
-  const bills = React.useMemo(
-    () =>
-      [...(openBills.data?.results ?? []), ...(partialBills.data?.results ?? [])].sort((a, b) =>
-        a.due_date === b.due_date ? a.bill_number.localeCompare(b.bill_number) : a.due_date < b.due_date ? -1 : 1,
-      ),
-    [openBills.data, partialBills.data],
+  const openings = useList<VendorOpeningBalance>(
+    "purchases/opening-balances",
+    { vendor: vendorId, status: "open", page_size: 200 },
+    { enabled: Boolean(vendorId) },
   );
-  const billsLoading = Boolean(vendorId) && (openBills.isLoading || partialBills.isLoading);
-  const billsError = openBills.error ?? partialBills.error;
+  const payables = React.useMemo(() => {
+    const bills = [...(openBills.data?.results ?? []), ...(partialBills.data?.results ?? [])].sort((a, b) =>
+      a.due_date === b.due_date ? a.bill_number.localeCompare(b.bill_number) : a.due_date < b.due_date ? -1 : 1,
+    );
+    return [
+      // Carried-over balances are the oldest debts, so they come first.
+      ...(openings.data?.results ?? []).filter((opening) => isPositive(opening.amount_due)).map(openingBalancePayable),
+      ...bills.map(billPayable),
+    ];
+  }, [openBills.data, partialBills.data, openings.data]);
+  const payablesLoading = Boolean(vendorId) && (openBills.isLoading || partialBills.isLoading || openings.isLoading);
+  const payablesError = openBills.error ?? partialBills.error ?? openings.error;
+  const truncated =
+    (openBills.data?.next ?? null) !== null ||
+    (partialBills.data?.next ?? null) !== null ||
+    (openings.data?.next ?? null) !== null;
 
-  const activeAllocations = bills.map((bill) => allocations[bill.id] ?? "");
+  const activeAllocations = payables.map((row) => allocations[row.key] ?? "");
   const summary = allocationSummary(amount, activeAllocations);
 
-  function setAllocation(billId: string, value: string) {
-    setAllocations((current) => ({ ...current, [billId]: value }));
+  function setAllocation(key: string, value: string) {
+    setAllocations((current) => ({ ...current, [key]: value }));
     setAllocationErrors((current) => {
-      if (!(billId in current)) return current;
+      if (!(key in current)) return current;
       const next = { ...current };
-      delete next[billId];
+      delete next[key];
       return next;
     });
   }
 
   function onVendorChanged(next: Vendor | null) {
-    // Allocations belong to the previous vendor's bills; start clean.
+    // Allocations belong to the previous vendor's payables; start clean.
     if (next?.id !== vendorId) {
       setAllocations({});
       setAllocationErrors({});
@@ -154,8 +224,8 @@ export function VendorPaymentForm({ initial = {} }: { initial?: VendorPaymentFor
     "purchases/payments",
     (input, idempotencyKey) => api.post<VendorPayment>("purchases/payments", input, { idempotencyKey }),
     {
-      // "purchases/payments" cascades to bills in query-keys.ts, so their
-      // cached balances expire too.
+      // "purchases/payments" cascades to bills and opening balances in
+      // query-keys.ts, so their cached balances expire too.
       onSuccess: (payment) => {
         toast.push({ tone: "success", title: "Payment recorded", description: payment.payment_number });
         router.push(`/purchases/payments/${payment.id}`);
@@ -179,21 +249,21 @@ export function VendorPaymentForm({ initial = {} }: { initial?: VendorPaymentFor
     setFormError({ message: null, reference: null });
 
     const problems: Record<string, string> = {};
-    const payload: Array<{ bill_id: string; amount: string }> = [];
-    for (const bill of bills) {
-      const raw = (allocations[bill.id] ?? "").trim();
+    const payload: VendorPaymentAllocationInput[] = [];
+    for (const row of payables) {
+      const raw = (allocations[row.key] ?? "").trim();
       if (raw === "") continue;
       if (!isValidDecimal(raw) || money(raw).lt(0)) {
-        problems[bill.id] = "Enter an amount of zero or more.";
+        problems[row.key] = "Enter an amount of zero or more.";
         continue;
       }
       if (!isPositive(raw)) continue;
-      // over_allocation, against the server's own balance for the bill.
-      if (compare(raw, toDecimalString(bill.amount_due)) > 0) {
-        problems[bill.id] = "More than the balance due.";
+      // over_allocation, against the server's own balance for the row.
+      if (compare(raw, toDecimalString(row.amountDue)) > 0) {
+        problems[row.key] = "More than the balance due.";
         continue;
       }
-      payload.push({ bill_id: bill.id, amount: raw });
+      payload.push(allocationInput(row.key, raw));
     }
     setAllocationErrors(problems);
     if (Object.keys(problems).length > 0) return;
@@ -206,7 +276,7 @@ export function VendorPaymentForm({ initial = {} }: { initial?: VendorPaymentFor
     if (check.needsAdvanceAccount && !values.vendor_advance_account_id) {
       setError("vendor_advance_account_id", {
         type: "client",
-        message: "Choose where to hold the unallocated amount, or allocate all of it to bills.",
+        message: "Choose where to hold the unallocated amount, or allocate all of it to bills or opening balances.",
       });
       return;
     }
@@ -294,27 +364,34 @@ export function VendorPaymentForm({ initial = {} }: { initial?: VendorPaymentFor
       <Card>
         <CardHeader
           title="Apply to bills"
-          description="Open and partially paid bills for this vendor, oldest due first. Balances are the server's."
+          description="Open opening balances, then open and partially paid bills for this vendor, oldest due first. Balances are the server's."
         />
         <CardBody className="flex flex-col gap-3">
           {!vendorId ? (
-            <p className="text-sm text-ink-500">Choose a vendor to see their unpaid bills.</p>
-          ) : billsLoading ? (
+            <p className="text-sm text-ink-500">Choose a vendor to see what you owe them.</p>
+          ) : payablesLoading ? (
             <p className="flex items-center gap-2 text-sm text-ink-500">
-              <Spinner className="size-4" /> Loading unpaid bills…
+              <Spinner className="size-4" /> Loading unpaid bills and opening balances…
             </p>
-          ) : billsError ? (
-            <ErrorState compact title="Could not load this vendor's bills" message={billsError.message} reference={referenceOf(billsError)} />
-          ) : bills.length === 0 ? (
-            <p className="text-sm text-ink-500">This vendor has no unpaid bills. The whole payment will be held as a vendor advance.</p>
+          ) : payablesError ? (
+            <ErrorState
+              compact
+              title="Could not load what you owe this vendor"
+              message={payablesError.message}
+              reference={referenceOf(payablesError)}
+            />
+          ) : payables.length === 0 ? (
+            <p className="text-sm text-ink-500">
+              This vendor has no unpaid bills or opening balances. The whole payment will be held as a vendor advance.
+            </p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <caption className="sr-only">Unpaid bills to allocate this payment to</caption>
+                <caption className="sr-only">Unpaid bills and opening balances to allocate this payment to</caption>
                 <thead>
                   <tr className="border-b border-ink-200 text-left text-2xs font-semibold tracking-wide text-ink-600 uppercase">
                     <th scope="col" className="px-2 py-2">
-                      Bill
+                      Document
                     </th>
                     <th scope="col" className="hidden px-2 py-2 sm:table-cell">
                       Due
@@ -331,38 +408,42 @@ export function VendorPaymentForm({ initial = {} }: { initial?: VendorPaymentFor
                   </tr>
                 </thead>
                 <tbody>
-                  {bills.map((bill) => {
-                    const label = bill.bill_number || "Bill";
+                  {payables.map((row) => {
+                    const label = row.label;
+                    const isOpening = row.kind === "opening_balance";
                     return (
-                      <tr key={bill.id} className="border-b border-ink-100 align-top">
+                      <tr key={row.key} className="border-b border-ink-100 align-top">
                         <td className="px-2 py-2">
                           <span className="tabular font-medium text-ink-900">{label}</span>
                           <span className="ml-2 align-middle">
-                            <StatusBadge status={bill.status} map={BILL_STATUS} size="sm" />
+                            <StatusBadge status={row.status} map={isOpening ? OPENING_BALANCE_STATUS : BILL_STATUS} size="sm" />
                           </span>
-                          {bill.vendor_bill_number ? (
-                            <span className="block text-xs text-ink-500">Vendor ref. {bill.vendor_bill_number}</span>
+                          {isOpening ? <span className="block text-xs text-ink-500">Opening balance</span> : null}
+                          {row.vendorReference ? (
+                            <span className="block text-xs text-ink-500">
+                              {isOpening ? "Ref." : "Vendor ref."} {row.vendorReference}
+                            </span>
                           ) : null}
                         </td>
-                        <td className="hidden px-2 py-2 tabular whitespace-nowrap sm:table-cell">{formatDate(bill.due_date)}</td>
+                        <td className="hidden px-2 py-2 tabular whitespace-nowrap sm:table-cell">{formatDate(row.dueDate)}</td>
                         <td className="hidden px-2 py-2 text-right md:table-cell">
-                          <Money value={bill.total} currency={bill.currency} />
+                          <Money value={row.total} currency={row.currency} />
                         </td>
                         <td className="px-2 py-2 text-right">
-                          <Money value={bill.amount_due} currency={bill.currency} strong />
+                          <Money value={row.amountDue} currency={row.currency} strong />
                         </td>
                         <td className="px-2 py-2">
-                          <FormField label={`Apply to ${label}`} labelHidden error={allocationErrors[bill.id] ?? null}>
+                          <FormField label={`Apply to ${label}`} labelHidden error={allocationErrors[row.key] ?? null}>
                             <NumericInput
                               nonNegative
-                              value={allocations[bill.id] ?? ""}
-                              onValueChange={(value) => setAllocation(bill.id, value)}
+                              value={allocations[row.key] ?? ""}
+                              onValueChange={(value) => setAllocation(row.key, value)}
                             />
                           </FormField>
                           <Button
                             variant="link"
                             size="sm"
-                            onClick={() => setAllocation(bill.id, toDecimalString(bill.amount_due))}
+                            onClick={() => setAllocation(row.key, toDecimalString(row.amountDue))}
                           >
                             Pay in full<span className="sr-only"> {label}</span>
                           </Button>
@@ -374,6 +455,9 @@ export function VendorPaymentForm({ initial = {} }: { initial?: VendorPaymentFor
               </table>
             </div>
           )}
+          {truncated ? (
+            <p className="text-xs text-ink-500">Showing the first 200 bills in each status and 200 opening balances.</p>
+          ) : null}
         </CardBody>
       </Card>
 
@@ -388,7 +472,7 @@ export function VendorPaymentForm({ initial = {} }: { initial?: VendorPaymentFor
               hint={
                 summary.needsAdvanceAccount
                   ? "Required: the unallocated part of this payment is held here as an advance. An asset account."
-                  : "Only used when part of the payment is not applied to bills."
+                  : "Only used when part of the payment is not applied to bills or opening balances."
               }
             >
               <Controller
@@ -412,7 +496,7 @@ export function VendorPaymentForm({ initial = {} }: { initial?: VendorPaymentFor
             <TotalsPanel
               rows={[
                 { label: "Payment", value: <Money value={isValidDecimal(amount) ? toDecimalString(amount) : null} currency={org.currency} /> },
-                { label: "Applied to bills", value: <Money value={summary.allocated} currency={org.currency} /> },
+                { label: "Applied", value: <Money value={summary.allocated} currency={org.currency} /> },
                 {
                   label: summary.overAllocated ? "Over-allocated" : "Vendor advance (estimate)",
                   value: <Money value={summary.remainder} currency={org.currency} strong />,
@@ -425,7 +509,7 @@ export function VendorPaymentForm({ initial = {} }: { initial?: VendorPaymentFor
                 The allocations add up to more than the payment.
               </p>
             ) : summary.needsAdvanceAccount && !advanceAccount ? (
-              <p className="text-xs text-ink-500">Choose a vendor advance account, or apply the rest to bills.</p>
+              <p className="text-xs text-ink-500">Choose a vendor advance account, or apply the rest to bills or opening balances.</p>
             ) : null}
           </CardBody>
         </Card>

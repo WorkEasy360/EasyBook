@@ -1,6 +1,7 @@
 from purchases.models.bill import Bill, BillLine, BillStatus
 from purchases.models.expense import Expense, ExpenseStatus
 from purchases.models.goods_receipt import GoodsReceipt, GoodsReceiptLine, GoodsReceiptStatus
+from purchases.models.opening_balance import VendorOpeningBalance, VendorOpeningBalanceStatus
 from purchases.models.payment import PaymentMethod, VendorPayment, VendorPaymentAllocation
 from purchases.models.purchase_order import PurchaseOrder, PurchaseOrderLine, PurchaseOrderStatus
 from purchases.models.recurring import (
@@ -43,6 +44,8 @@ __all__ = [
     "VendorCreditLine",
     "VendorCreditReason",
     "VendorCreditStatus",
+    "VendorOpeningBalance",
+    "VendorOpeningBalanceStatus",
     "VendorPayment",
     "VendorPaymentAllocation",
 ]

@@ -61,8 +61,8 @@ export default async function OverdueBillsPage({ searchParams }: { searchParams:
         columns={billReportColumns()}
         data={result.ok ? wholeList(result.data.rows) : undefined}
         error={result.ok ? null : (result.error as ApiError)}
-        getRowId={(row) => row.bill_id}
-        getRowHref={(row) => `/purchases/bills/${row.bill_id}`}
+        getRowId={(row) => row.document_id}
+        getRowHref={(row) => `/purchases/bills/${row.document_id}`}
         emptyTitle="Nothing overdue"
         emptyDescription="No unpaid bill was past its due date on this date."
         page={1}

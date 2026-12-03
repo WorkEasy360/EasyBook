@@ -28,6 +28,7 @@ const SOURCE_ROUTES: Record<string, { label: string; route: string | null }> = {
   "purchases.Expense": { label: "Expense", route: "/purchases/expenses" },
   "purchases.GoodsReceipt": { label: "Goods receipt", route: "/purchases/goods-receipts" },
   "purchases.VendorPayment": { label: "Payment made", route: "/purchases/payments" },
+  "purchases.VendorOpeningBalance": { label: "Vendor opening balance", route: "/purchases/opening-balances" },
   "purchases.VendorCredit": { label: "Vendor credit", route: "/purchases/vendor-credits" },
   stock_adjustment: { label: "Stock adjustment", route: "/inventory/adjustments" },
   "banking.BankTransaction": { label: "Bank transaction", route: "/banking/transactions" },

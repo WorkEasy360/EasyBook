@@ -8,6 +8,7 @@ import { dateParamOf, type RawSearchParams } from "@/lib/list-query";
 import { AgeingView } from "@/features/reports/ageing-view";
 import { reportEntry } from "@/features/reports/catalogue";
 import { billReportColumns } from "@/features/reports/document-columns";
+import { payableDocumentHref } from "@/features/purchases/payables";
 import { asOfPresets, reportTimestamp } from "@/features/reports/period";
 import {
   AsOfControls,
@@ -24,8 +25,9 @@ const ENTRY = reportEntry(PATH);
 export const metadata: Metadata = { title: ENTRY.title };
 
 /**
- * Unpaid posted bills bucketed by days past their due date, as of a date —
- * the same bucket boundaries as receivables (reports/selectors/payables.py).
+ * Unpaid posted bills and vendor opening balances bucketed by days past their
+ * due date, as of a date — the same bucket boundaries as receivables
+ * (reports/selectors/payables.py).
  */
 export default async function PayablesAgeingPage({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
   const session = await requireSession();
@@ -66,10 +68,10 @@ export default async function PayablesAgeingPage({ searchParams }: { searchParam
         <AgeingView
           report={result.data}
           columns={billReportColumns<BillAgeingRow>({ daysOverdue: (row) => row.days_overdue })}
-          getRowId={(row) => row.bill_id}
-          getRowHref={(row) => `/purchases/bills/${row.bill_id}`}
-          documentNoun="bill"
-          emptyDescription="Every posted bill has been paid in full."
+          getRowId={(row) => row.document_id}
+          getRowHref={(row) => payableDocumentHref(row)}
+          documentNoun="payable"
+          emptyDescription="Every posted bill and vendor opening balance has been paid in full."
           pathname={PATH}
         />
       )}

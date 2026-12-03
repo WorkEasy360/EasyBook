@@ -94,12 +94,13 @@ def get_bill_amount_due(*, bill) -> Decimal:
 
 def get_payment_unapplied_amount(*, payment) -> Decimal:
     """The portion of a VendorPayment held as an unmatched advance with the
-    vendor (a VendorPaymentAllocation row with bill=None)."""
+    vendor (a VendorPaymentAllocation row with neither a bill nor an opening
+    balance)."""
     from purchases.models.payment import VendorPaymentAllocation
 
-    total = VendorPaymentAllocation.objects.filter(payment=payment, bill__isnull=True).aggregate(
-        total=Sum("amount")
-    )["total"]
+    total = VendorPaymentAllocation.objects.filter(
+        payment=payment, bill__isnull=True, opening_balance__isnull=True
+    ).aggregate(total=Sum("amount"))["total"]
     return total or Decimal("0")
 
 
@@ -147,3 +148,52 @@ def annotate_bill_settlement(queryset):
         amount_paid=Coalesce(Subquery(paid, output_field=_MONEY), Value(Decimal("0")), output_field=_MONEY),
         amount_credited=Coalesce(Subquery(credited, output_field=_MONEY), Value(Decimal("0")), output_field=_MONEY),
     ).annotate(amount_due=F("total") - F("amount_paid") - F("amount_credited"))
+
+# --- vendor opening balances (models/opening_balance.py) -----------------------------------------
+
+
+def get_vendor_opening_balance_amount_paid(*, opening_balance) -> Decimal:
+    from purchases.models.payment import VendorPaymentAllocation
+
+    total = VendorPaymentAllocation.objects.filter(opening_balance=opening_balance).aggregate(
+        total=Sum("amount")
+    )["total"]
+    return total or Decimal("0")
+
+
+def get_vendor_opening_balance_amount_due(*, opening_balance) -> Decimal:
+    """Zero for a void opening balance (it was reversed); otherwise amount less payments applied."""
+    from purchases.models.opening_balance import VendorOpeningBalanceStatus
+
+    if opening_balance.status == VendorOpeningBalanceStatus.VOID:
+        return Decimal("0")
+    return opening_balance.amount - get_vendor_opening_balance_amount_paid(opening_balance=opening_balance)
+
+
+def annotate_vendor_opening_balance_settlement(queryset):
+    """``amount_paid`` and ``amount_due`` as SQL subqueries - the same definitions as the two functions
+    above for OPEN rows (filter VOID out before relying on amount_due). Mirror of
+    sales.selectors.annotate_opening_balance_settlement."""
+    from purchases.models.payment import VendorPaymentAllocation
+
+    paid = (
+        VendorPaymentAllocation.objects.filter(opening_balance=OuterRef("pk"))
+        .order_by()
+        .values("opening_balance")
+        .annotate(total=Sum("amount"))
+        .values("total")
+    )
+    return queryset.annotate(
+        amount_paid=Coalesce(Subquery(paid, output_field=_MONEY), Value(Decimal("0")), output_field=_MONEY),
+    ).annotate(amount_due=F("amount") - F("amount_paid"))
+
+
+def get_outstanding_vendor_opening_balances(*, organization):
+    """OPEN vendor opening balances with something still due, settlement annotated - the payables
+    counterpart of get_outstanding_bills."""
+    from purchases.models.opening_balance import VendorOpeningBalance, VendorOpeningBalanceStatus
+
+    return annotate_vendor_opening_balance_settlement(
+        VendorOpeningBalance.objects.filter(organization=organization, status=VendorOpeningBalanceStatus.OPEN)
+        .select_related("vendor")
+    ).filter(amount_due__gt=0)

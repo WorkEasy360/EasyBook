@@ -202,6 +202,7 @@ class CriticalPostsAreIdempotentTests(TestCase):
         ("sales/api/views.py", "CustomerRefundListCreateView"),
         ("sales/api/views.py", "CustomerOpeningBalanceListCreateView"),
         ("purchases/api/views.py", "VendorPaymentListCreateView"),
+        ("purchases/api/views.py", "VendorOpeningBalanceListCreateView"),
     ]
     # A view may delegate to its module's shared helper instead of reading the header itself,
     # provided that helper does read it (checked below, so the delegation cannot hide a gap).

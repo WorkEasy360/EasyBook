@@ -35,6 +35,9 @@ from purchases.api.views import (
     VendorCreditVoidView,
     VendorDetailView,
     VendorListCreateView,
+    VendorOpeningBalanceDetailView,
+    VendorOpeningBalanceListCreateView,
+    VendorOpeningBalanceVoidView,
     VendorPaymentDetailView,
     VendorPaymentListCreateView,
 )
@@ -81,6 +84,18 @@ urlpatterns = [
 
     path("purchases/payments/", VendorPaymentListCreateView.as_view(), name="purchases-payment-list-create"),
     path("purchases/payments/<uuid:pk>/", VendorPaymentDetailView.as_view(), name="purchases-payment-detail"),
+    path(
+        "purchases/opening-balances/", VendorOpeningBalanceListCreateView.as_view(),
+        name="purchases-opening-balance-list-create",
+    ),
+    path(
+        "purchases/opening-balances/<uuid:pk>/", VendorOpeningBalanceDetailView.as_view(),
+        name="purchases-opening-balance-detail",
+    ),
+    path(
+        "purchases/opening-balances/<uuid:pk>/void/", VendorOpeningBalanceVoidView.as_view(),
+        name="purchases-opening-balance-void",
+    ),
 
     path("purchases/vendor-credits/", VendorCreditListCreateView.as_view(), name="purchases-vendor-credit-list-create"),
     path(
