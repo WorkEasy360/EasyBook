@@ -191,3 +191,64 @@ export function moneyAriaLabel(
   });
   return amount.lt(0) ? `negative ${spoken}` : spoken;
 }
+
+/**
+ * A short amount for chart axes and dense labels: "₹12.5L", "₹1.2Cr", "₹850",
+ * in the Indian system (thousand, lakh, crore) for en-IN, and K/M/B
+ * otherwise. Never for a figure someone reads as THE amount — a KPI, a table
+ * cell or a tooltip shows `formatMoney`'s full value.
+ */
+export function formatCompactMoney(
+  value: DecimalString | Money | null | undefined,
+  options: { currency: string; locale?: string },
+): string {
+  const { currency, locale = "en-IN" } = options;
+  const amount = money(value);
+  const negative = amount.lt(0);
+  const magnitude = negative ? amount.times(-1) : amount;
+  const steps: Array<[string, string]> =
+    locale === "en-IN"
+      ? [
+          ["10000000", "Cr"],
+          ["100000", "L"],
+          ["1000", "K"],
+        ]
+      : [
+          ["1000000000", "B"],
+          ["1000000", "M"],
+          ["1000", "K"],
+        ];
+  let scaled = magnitude;
+  let suffix = "";
+  for (const [step, label] of steps) {
+    if (magnitude.gte(step)) {
+      scaled = magnitude.div(step);
+      suffix = label;
+      break;
+    }
+  }
+  const symbol =
+    new Intl.NumberFormat(locale, { style: "currency", currency, currencyDisplay: "narrowSymbol" })
+      .formatToParts(0)
+      .find((part) => part.type === "currency")?.value ?? "";
+  const digits = scaled.gte(100) || suffix === "" ? 0 : 1;
+  const text = formatDecimal(
+    new Intl.NumberFormat(locale, { minimumFractionDigits: 0, maximumFractionDigits: digits }),
+    scaled.toFixed(digits),
+  );
+  return `${negative ? "-" : ""}${symbol}${text}${suffix}`;
+}
+
+/**
+ * `part / whole` as a plain number in [0, 1] — for chart GEOMETRY only (a
+ * bar's height, an arc's length). It is the one place an amount becomes a
+ * float, and the result is never displayed or sent anywhere.
+ */
+export function ratio(part: DecimalString | Money, whole: DecimalString | Money): number {
+  const denominator = money(whole);
+  if (denominator.lte(0)) return 0;
+  const value = money(part).div(denominator);
+  if (value.lte(0)) return 0;
+  if (value.gte(1)) return 1;
+  return value.toNumber();
+}

@@ -47,7 +47,7 @@ export default async function ReportsPage() {
         ) : (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {groups.map((group) => (
-              <Card key={group.key}>
+              <Card key={group.key} id={group.key} className="scroll-mt-[calc(var(--spacing-header)+1rem)]">
                 <CardHeader title={group.label} />
                 <ul className="divide-y divide-ink-100">
                   {group.entries.map((entry) => (

@@ -19,7 +19,7 @@ export async function signIn(page: Page): Promise<void> {
   await page.goto("/login");
   await page.getByLabel("Email address").fill(EMAIL);
   await page.getByLabel("Password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Log In to Books" }).click();
   await page.waitForURL("**/dashboard");
 }
 

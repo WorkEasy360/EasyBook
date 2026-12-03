@@ -88,6 +88,16 @@ export function organizationParam(value: string | null | undefined): string {
   return value && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value) ? value : "";
 }
 
+/**
+ * The `prompt` the sign-in page may ask Workeasy360 for: "login" (Log In to
+ * Books — enter email and password at WorkEasy360 Accounts even when a session
+ * exists there) or "select_account" (Use another account). Anything else is
+ * dropped; Django applies the same list (backend/sso/flow.py PAGE_PROMPTS).
+ */
+export function promptParam(value: string | null | undefined): "" | "login" | "select_account" {
+  return value === "login" || value === "select_account" ? value : "";
+}
+
 /** Messages for /login?sso_error=<code>. Unknown codes get the generic one. */
 const SSO_ERROR_MESSAGES: Record<string, string> = {
   unavailable: "Workeasy360 sign-in is not available right now. Please try again in a moment.",

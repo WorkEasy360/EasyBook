@@ -54,9 +54,10 @@ describe("navigation filtering", () => {
   it("gives the Owner the full menu", () => {
     const owner = labels("owner");
     expect(owner).toContain("Invoices");
-    expect(owner).toContain("Chart of Accounts");
+    expect(owner).toContain("Accounting Setup");
     expect(owner).toContain("Reconciliation");
-    expect(owner).toContain("Ask Books");
+    // The assistant itself opens from the header's AI Assistant button (app-shell.tsx).
+    expect(owner).toContain("AI Usage");
   });
 
   it("shows a list to exactly the roles the backend lets READ it", () => {
@@ -67,15 +68,15 @@ describe("navigation filtering", () => {
     for (const role of ROLES) {
       const visible = labels(role);
       expect(visible.includes("Reconciliation")).toBe(roleHasPermission(role, PERMISSIONS.VIEW_BANK_TRANSACTIONS));
-      expect(visible.includes("Journals")).toBe(roleHasPermission(role, PERMISSIONS.VIEW_TRANSACTIONS));
-      expect(visible.includes("Trial Balance")).toBe(roleHasPermission(role, PERMISSIONS.VIEW_REPORTS));
+      expect(visible.includes("Manual Journals")).toBe(roleHasPermission(role, PERMISSIONS.VIEW_TRANSACTIONS));
+      expect(visible.includes("Business Summary")).toBe(roleHasPermission(role, PERMISSIONS.VIEW_REPORTS));
     }
   });
 
   it("gives a Viewer the read destinations it can load", () => {
     const viewer = labels("viewer");
     expect(viewer).toContain("Invoices");
-    expect(viewer).toContain("Reports");
+    expect(viewer).toContain("Business Summary");
   });
 
   it("renders nothing for a session with no role", () => {
@@ -108,7 +109,9 @@ describe("navigation filtering", () => {
 
   it("records every blocked route with a reason", () => {
     for (const route of blockedRoutes()) {
-      expect(route.reason).toMatch(/No (audit|compliance|tax) REST API/);
+      expect(route.reason).toMatch(
+        /^No ((audit|compliance|tax) REST API|WorkEasy360 Helpdesk contract|WorkEasy Connect contract|subscription API|numbering or template API)/,
+      );
     }
   });
 });

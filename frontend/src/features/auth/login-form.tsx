@@ -26,7 +26,13 @@ interface LoginResult {
  * them for httpOnly cookies. No token ever reaches this component — there is
  * nothing here for an XSS to steal (spec §12, §80).
  */
-export function LoginForm({ nextPath }: { nextPath: string | null }) {
+export function LoginForm({
+  nextPath,
+  submitLabel = "Sign in",
+}: {
+  nextPath: string | null;
+  submitLabel?: string;
+}) {
   const [formError, setFormError] = React.useState<string | null>(null);
   const [reference, setReference] = React.useState<string | null>(null);
 
@@ -85,22 +91,27 @@ export function LoginForm({ nextPath }: { nextPath: string | null }) {
     >
       <FormError message={formError} reference={reference} />
 
-      <FormField label="Email address" required error={errors.email?.message ?? null}>
+      <FormField label="Email Address" required error={errors.email?.message ?? null}>
         <Input
           type="email"
           autoComplete="email"
           autoFocus
-          placeholder="you@company.com"
+          placeholder="Enter your email"
           {...register("email")}
         />
       </FormField>
 
       <FormField label="Password" required error={errors.password?.message ?? null}>
-        <Input type="password" autoComplete="current-password" {...register("password")} />
+        <Input
+          type="password"
+          autoComplete="current-password"
+          placeholder="Enter your password"
+          {...register("password")}
+        />
       </FormField>
 
       <Button type="submit" variant="primary" fullWidth loading={isSubmitting} loadingLabel="Signing in">
-        Sign in
+        {submitLabel}
       </Button>
     </form>
   );

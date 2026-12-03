@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui/page-header";
+import { ModuleTabs } from "@/features/shared/module-tabs";
 import { PageBody } from "@/components/ui/detail";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { FilterBar, SortNote } from "@/components/ui/filter-bar";
@@ -100,6 +101,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
           ) : null
         }
       />
+      <ModuleTabs module="expenses" current="all" role={session.role} />
       <PageBody>
         <FilterBar
           groups={[

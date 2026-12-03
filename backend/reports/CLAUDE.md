@@ -25,6 +25,12 @@ REQUIRED CONFIGURATION FOR FULL REPORT FIDELITY
 - Cash Flow: at least one `banking.BankAccount` with `kind=bank`.
 - Balance Sheet current/fixed split, P&L COGS/other-income/other-expense split: set `Account.account_subtype` to one of `fixed_asset`, `other_asset`, `long_term_liability`, `cogs`/`cost_of_goods_sold`, `other_income`, `other_expense` (case-insensitive). Unset defaults to the safe bucket (current asset/liability, operating income/expense) — reports never fail or drop an account for missing configuration, they just cannot subdivide it further.
 
+DASHBOARDS (`selectors/dashboard.py`, `GET reports/dashboard/{summary,sales,purchases}/`)
+- Composition only: every figure is the figure of the report its card opens (P&L operating income/expense, AR/AP ageing totals, sales-by-customer, GSTR-3B, bank book balances). `tests/test_dashboard.py` asserts each reconciliation — change a report, and the dashboard follows or that test fails.
+- Gated by VIEW_REPORTS / VIEW_INVOICES / VIEW_BILLS; panels whose source the member cannot read come back `null` (never zeros). Period: `from_date`+`to_date` together or neither (fiscal year), at most 3 years; balances are `as_of` min(today, to_date).
+- Invoice/bill "amount due" comes from `sales.selectors.annotate_invoice_settlement` / `purchases.selectors.annotate_bill_settlement` (SQL subqueries equal to the per-document functions, parity tested). Payment state (paid > overdue > part-paid > unpaid) is derived, never stored.
+- GST is `net_before_set_off` (output − eligible ITC), labelled as such: the statutory set-off order is not computed here.
+
 INVARIANTS
 - Reports never mutate source data — every selector here is read-only.
 - Financial reports derive from POSTED accounting entries only (root CLAUDE.md pipeline rule).

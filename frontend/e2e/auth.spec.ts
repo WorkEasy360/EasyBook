@@ -17,14 +17,15 @@ test.describe("authentication", () => {
   test("signs in, lands on the dashboard, and signs out", async ({ page }) => {
     await page.goto("/login");
 
-    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Books Login" })).toBeVisible();
 
     await page.getByLabel("Email address").fill(EMAIL);
     await page.getByLabel("Password").fill(PASSWORD);
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("button", { name: "Log In to Books" }).click();
 
     await page.waitForURL("**/dashboard");
-    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    // Home greets by name: "Good Morning, Asha!" (features/dashboard/period.ts greeting()).
+    await expect(page.getByRole("heading", { level: 1, name: /^Good (Morning|Afternoon|Evening), / })).toBeVisible();
 
     // Main navigation is present and reflects a real role.
     await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
@@ -33,7 +34,7 @@ test.describe("authentication", () => {
     await page.getByRole("button", { name: "Sign out" }).click();
 
     await page.waitForURL("**/login**");
-    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Books Login" })).toBeVisible();
   });
 
   test("rejects bad credentials without revealing whether the account exists", async ({ page }) => {
@@ -41,7 +42,7 @@ test.describe("authentication", () => {
 
     await page.getByLabel("Email address").fill("definitely-not-a-user@easybook.local");
     await page.getByLabel("Password").fill("wrong-password-entirely");
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("button", { name: "Log In to Books" }).click();
 
     // Scoped to the form: Next's own route announcer is also role="alert",
     // so an unscoped query is ambiguous under strict mode.
@@ -64,7 +65,7 @@ test.describe("authentication", () => {
     await page.goto("/login");
     await page.getByLabel("Email address").fill(EMAIL);
     await page.getByLabel("Password").fill(PASSWORD);
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("button", { name: "Log In to Books" }).click();
     await page.waitForURL("**/dashboard");
 
     // The session cookies exist and are httpOnly...
@@ -100,12 +101,12 @@ test.describe("navigation permissions", () => {
     await page.goto("/login");
     await page.getByLabel("Email address").fill(EMAIL);
     await page.getByLabel("Password").fill(PASSWORD);
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("button", { name: "Log In to Books" }).click();
     await page.waitForURL("**/dashboard");
 
     const nav = page.getByRole("navigation", { name: "Main" });
     // tax/ and compliance/ have no api package; audit/ has no urls.py.
-    for (const label of ["e-Invoices", "e-Way Bills", "Tax Rates", "Audit Trail"]) {
+    for (const label of ["e-Invoices", "e-Way Bills", "Tax Settings", "Audit Trail", "Plan, Billing & Usage", "Integrations"]) {
       await expect(nav.getByRole("link", { name: label })).toHaveCount(0);
     }
   });

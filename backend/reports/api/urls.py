@@ -4,6 +4,7 @@ from reports.api.views import (
     APAgeingView,
     ARAgeingView,
     BalanceSheetView,
+    BusinessSummaryDashboardView,
     CashFlowView,
     CustomerBalancesView,
     ExpensesByCategoryView,
@@ -25,8 +26,10 @@ from reports.api.views import (
     ProjectProfitabilityReportView,
     PurchasesByItemView,
     PurchasesByVendorView,
+    PurchasesDashboardView,
     SalesByCustomerView,
     SalesByItemView,
+    SalesDashboardView,
     StockAdjustmentReportView,
     StockSummaryView,
     TrialBalanceView,
@@ -34,6 +37,9 @@ from reports.api.views import (
 )
 
 urlpatterns = [
+    path("reports/dashboard/summary/", BusinessSummaryDashboardView.as_view(), name="reports-dashboard-summary"),
+    path("reports/dashboard/sales/", SalesDashboardView.as_view(), name="reports-dashboard-sales"),
+    path("reports/dashboard/purchases/", PurchasesDashboardView.as_view(), name="reports-dashboard-purchases"),
     path("reports/profit-loss/", ProfitAndLossView.as_view(), name="reports-profit-loss"),
     path("reports/balance-sheet/", BalanceSheetView.as_view(), name="reports-balance-sheet"),
     path("reports/cash-flow/", CashFlowView.as_view(), name="reports-cash-flow"),

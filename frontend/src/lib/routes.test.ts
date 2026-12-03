@@ -127,7 +127,8 @@ describe("internal links", () => {
       ...(section.href ? [section.href] : []),
       ...(section.items ?? []).map((item) => item.href),
     ]);
-    const broken = destinations.filter((href) => !blocked.has(href) && !resolves(href));
+    // "/reports#sales" opens /reports at a group: the fragment is not a route.
+    const broken = destinations.filter((href) => !blocked.has(href) && !resolves(href.split("#")[0] ?? href));
     expect(broken).toEqual([]);
   });
 

@@ -61,7 +61,7 @@ test("a new user with no organization creates one through onboarding and lands o
   await page.goto("/login");
   await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Log In to Books" }).click();
 
   // requireSession() sends a user with no organization here.
   await page.waitForURL("**/onboarding/organization", { timeout: 60_000 });
@@ -72,6 +72,11 @@ test("a new user with no organization creates one through onboarding and lands o
   await page.getByRole("textbox", { name: "Time zone (required)", exact: true }).fill("Asia/Kolkata");
   await page.getByRole("combobox", { name: "Fiscal year starts in (required)", exact: true }).selectOption("4");
   await page.getByRole("button", { name: "Create organization" }).click();
+
+  // A new organization has no fiscal year yet: requireSession() sends it to the
+  // required setup step, prefilled from the organization's start month.
+  await page.waitForURL("**/onboarding/fiscal-year", { timeout: 60_000 });
+  await page.getByRole("button", { name: "Confirm fiscal year" }).click();
 
   await page.waitForURL("**/dashboard", { timeout: 60_000 });
 

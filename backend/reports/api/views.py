@@ -703,3 +703,107 @@ class ProjectProfitabilityReportView(OrganizationScopedMixin, APIView):
             ],
             filename="project_profitability.csv",
         )
+
+
+# --- Dashboards ---------------------------------------------------------------------------------------
+
+#: The longest period a dashboard accepts: its chart has one bar per month.
+DASHBOARD_MAX_DAYS = 366 * 3
+
+
+def _organization_today(organization) -> datetime.date:
+    """Today where the organization is, not on the server: "this month" must not move at UTC midnight."""
+    import zoneinfo
+
+    from django.utils import timezone
+
+    try:
+        zone = zoneinfo.ZoneInfo(organization.timezone or "UTC")
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+        zone = datetime.timezone.utc
+    return timezone.now().astimezone(zone).date()
+
+
+def _fiscal_year_bounds(organization, today: datetime.date) -> tuple[datetime.date, datetime.date]:
+    """The organization's fiscal year containing ``today``: its FiscalYear row when there is one, else the
+    year implied by ``fiscal_year_start_month`` (the same rule onboarding uses to create it)."""
+    from accounting.services.fiscal import current_fiscal_year
+
+    fiscal_year = current_fiscal_year(organization=organization, today=today)
+    if fiscal_year is not None:
+        return fiscal_year.start_date, fiscal_year.end_date
+    month = organization.fiscal_year_start_month or 1
+    start_year = today.year if today.month >= month else today.year - 1
+    start = datetime.date(start_year, month, 1)
+    end = datetime.date(start_year + 1, month, 1) - datetime.timedelta(days=1)
+    return start, end
+
+
+def _dashboard_params(request) -> dict:
+    organization = request.organization
+    today = _organization_today(organization)
+    from_date = parse_date(request.query_params.get("from_date"), param_name="from_date")
+    to_date = parse_date(request.query_params.get("to_date"), param_name="to_date")
+    as_of = parse_date(request.query_params.get("as_of_date"), param_name="as_of_date")
+    if from_date is None or to_date is None:
+        if from_date is not None or to_date is not None:
+            raise ApplicationError("Give both from_date and to_date, or neither.", code="invalid_period")
+        from_date, to_date = _fiscal_year_bounds(organization, today)
+    if from_date > to_date:
+        raise ApplicationError("from_date must not be after to_date.", code="invalid_period")
+    if (to_date - from_date).days > DASHBOARD_MAX_DAYS:
+        raise ApplicationError("A dashboard period may span at most three years.", code="invalid_period")
+    role = request.membership.role
+
+    def allowed(permission: str) -> bool:
+        from authz.roles import role_has_permission
+
+        return role_has_permission(role, permission)
+
+    return {
+        "organization": organization,
+        "from_date": from_date,
+        "to_date": to_date,
+        # Balances are "as of today" unless asked; a period that ended earlier is shown as of its end.
+        "as_of": as_of or min(today, to_date),
+        "allowed": allowed,
+    }
+
+
+def _dashboard_response(request, result: dict) -> Response:
+    payload = to_json_safe(result)
+    payload["currency"] = request.organization.default_currency_id
+    return Response(payload)
+
+
+class BusinessSummaryDashboardView(OrganizationScopedMixin, APIView):
+    """Home: KPIs, Sales vs Expenses, receivables/payables, setup, stock, activity, GST
+    (reports/selectors/dashboard.py). Every figure is the figure of the report its card opens."""
+
+    permission_classes = [HasOrgPermission]
+    required_permission = Permission.VIEW_REPORTS
+
+    def get(self, request):
+        from reports.selectors.dashboard import get_business_summary
+
+        return _dashboard_response(request, get_business_summary(**_dashboard_params(request)))
+
+
+class SalesDashboardView(OrganizationScopedMixin, APIView):
+    permission_classes = [HasOrgPermission]
+    required_permission = Permission.VIEW_INVOICES
+
+    def get(self, request):
+        from reports.selectors.dashboard import get_sales_overview
+
+        return _dashboard_response(request, get_sales_overview(**_dashboard_params(request)))
+
+
+class PurchasesDashboardView(OrganizationScopedMixin, APIView):
+    permission_classes = [HasOrgPermission]
+    required_permission = Permission.VIEW_BILLS
+
+    def get(self, request):
+        from reports.selectors.dashboard import get_purchases_overview
+
+        return _dashboard_response(request, get_purchases_overview(**_dashboard_params(request)))
