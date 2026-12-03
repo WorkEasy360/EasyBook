@@ -30,6 +30,7 @@ from sales.selectors import (
     get_outstanding_invoices,
     get_outstanding_opening_balances,
     get_overdue_invoices,
+    invoice_receivable_amount_expression,
 )
 
 ZERO = Decimal("0")
@@ -238,7 +239,7 @@ def _statement_documents(*, organization, customer):
     return invoices, credit_notes, payments, refunds, openings
 
 
-def _sum(queryset, field: str) -> Decimal:
+def _sum(queryset, field) -> Decimal:
     return queryset.aggregate(total=Sum(field))["total"] or ZERO
 
 
@@ -246,7 +247,8 @@ def get_customer_statement(*, organization, customer, from_date, to_date) -> dic
     """Statement of account for one customer over [from_date, to_date].
 
     Debits are open opening balances carried over from before the books
-    started (``opening_date``), invoice totals (``invoice_date``) and refunds
+    started (``opening_date``), invoice receivable amounts (``invoice_date``; the total
+    plus any TCS collected, ``Invoice.receivable_amount``) and refunds
     paid out of the customer's credit (``refund_date``); credits are issued credit note totals
     (``credit_note_date``) and payment amounts (``payment_date``).
     Opening balance = debits - credits dated before ``from_date``; each line
@@ -268,7 +270,7 @@ def get_customer_statement(*, organization, customer, from_date, to_date) -> dic
 
     opening = (
         _sum(openings.filter(opening_date__lt=from_date), "amount")
-        + _sum(invoices.filter(invoice_date__lt=from_date), "total")
+        + _sum(invoices.filter(invoice_date__lt=from_date), invoice_receivable_amount_expression())
         + _sum(refunds.filter(refund_date__lt=from_date), "amount")
         - _sum(credit_notes.filter(credit_note_date__lt=from_date), "total")
         - _sum(payments.filter(payment_date__lt=from_date), "amount")
@@ -294,7 +296,7 @@ def get_customer_statement(*, organization, customer, from_date, to_date) -> dic
             "number": invoice.invoice_number,
             "reference": invoice.reference,
             "due_date": invoice.due_date,
-            "debit": invoice.total,
+            "debit": invoice.receivable_amount,
             "credit": ZERO,
         })
     for credit_note in credit_notes.filter(credit_note_date__gte=from_date, credit_note_date__lte=to_date).order_by():

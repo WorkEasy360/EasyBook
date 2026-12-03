@@ -156,6 +156,15 @@ class Invoice(TenantScopedModel):
     def __str__(self):
         return self.invoice_number or f"draft:{self.id}"
 
+    @property
+    def receivable_amount(self):
+        """What the customer owes for this invoice - the amount `post_invoice` debits
+        to `receivable_account`, and so the amount payments and credit notes settle
+        (selectors.get_invoice_amount_due). NOT `total`: TCS is collected from the
+        customer on top of it. `selectors.invoice_receivable_amount_expression` is
+        the same definition in SQL."""
+        return self.total + self.withholding_amount
+
     # Fields the posting/void/payment services are allowed to touch on an
     # invoice that has left DRAFT — everything else (lines, dates, accounts,
     # amounts) is frozen once sent. Mirrors accounting.JournalEntry exactly.

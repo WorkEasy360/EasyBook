@@ -4,7 +4,7 @@ CLAUDE.md: don't build a full Reports module yet) — see sales/CLAUDE.md.
 
 from decimal import Decimal
 
-from django.db.models import DecimalField, F, OuterRef, Subquery, Sum, Value
+from django.db.models import DecimalField, ExpressionWrapper, F, OuterRef, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 
 _MONEY = DecimalField(max_digits=18, decimal_places=2)
@@ -48,7 +48,18 @@ def get_invoice_amount_credited(*, invoice) -> Decimal:
 
 
 def get_invoice_amount_due(*, invoice) -> Decimal:
-    return invoice.total - get_invoice_amount_paid(invoice=invoice) - get_invoice_amount_credited(invoice=invoice)
+    """Measured against `Invoice.receivable_amount` (what posting debited to the
+    receivable: total plus any TCS collected), never `total` alone."""
+    return (
+        invoice.receivable_amount
+        - get_invoice_amount_paid(invoice=invoice)
+        - get_invoice_amount_credited(invoice=invoice)
+    )
+
+
+def invoice_receivable_amount_expression():
+    """`Invoice.receivable_amount` as a SQL expression (parity tested)."""
+    return ExpressionWrapper(F("total") + F("withholding_amount"), output_field=_MONEY)
 
 
 def get_payment_unapplied_amount(*, payment) -> Decimal:
@@ -139,7 +150,7 @@ def annotate_invoice_settlement(queryset):
     return queryset.annotate(
         amount_paid=Coalesce(Subquery(paid, output_field=_MONEY), Value(Decimal("0")), output_field=_MONEY),
         amount_credited=Coalesce(Subquery(credited, output_field=_MONEY), Value(Decimal("0")), output_field=_MONEY),
-    ).annotate(amount_due=F("total") - F("amount_paid") - F("amount_credited"))
+    ).annotate(amount_due=invoice_receivable_amount_expression() - F("amount_paid") - F("amount_credited"))
 
 
 # --- customer opening balances (models/opening_balance.py) ---------------------------------------
