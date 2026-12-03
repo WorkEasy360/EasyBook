@@ -15,6 +15,8 @@ from sales.api.serializers import (
     CreditNoteDetailSerializer,
     CreditNoteLinesUpdateSerializer,
     CreditNoteSerializer,
+    CustomerOpeningBalanceCreateSerializer,
+    CustomerOpeningBalanceSerializer,
     CustomerPaymentCreateSerializer,
     CustomerPaymentDetailSerializer,
     CustomerPaymentSerializer,
@@ -43,14 +45,17 @@ from sales.models.credit_note import CreditNote, CreditNoteStatus
 from sales.models.customer import Customer
 from sales.models.delivery import DeliveryChallan, DeliveryChallanStatus
 from sales.models.invoice import Invoice, InvoiceStatus
+from sales.models.opening_balance import CustomerOpeningBalance
 from sales.models.payment import CustomerPayment
 from sales.models.quote import Quote, QuoteStatus
 from sales.models.recurring_invoice import RecurringInvoiceTemplate
 from sales.models.refund import CustomerRefund
 from sales.models.sales_order import SalesOrder, SalesOrderStatus
+from sales.selectors import annotate_opening_balance_settlement
 from sales.services.credit_notes import issue_credit_note, void_credit_note
 from sales.services.deliveries import cancel_delivery, dispatch_delivery, mark_delivered
 from sales.services.invoices import post_invoice
+from sales.services.opening_balances import void_customer_opening_balance
 from sales.services.quotes import accept_quote, cancel_quote, reject_quote, send_quote
 from sales.services.recurring_invoices import activate_template, deactivate_template
 from sales.services.sales_orders import cancel_order, confirm_order
@@ -691,3 +696,52 @@ class CustomerRefundDetailView(OrganizationScopedMixin, generics.RetrieveAPIView
 
     def get_queryset(self):
         return CustomerRefund.objects.all()
+
+
+class CustomerOpeningBalanceListCreateView(OrganizationScopedMixin, generics.ListCreateAPIView):
+    """Receivables carried over from before the books started (services/opening_balances.py).
+    Reading needs VIEW_INVOICES (it is a receivable, like an invoice); recording one posts to an
+    equity account, so it needs MANAGE_ACCOUNTING."""
+
+    permission_classes = [HasOrgPermission]
+
+    @property
+    def required_permission(self):
+        return Permission.VIEW_INVOICES if self.request.method == "GET" else Permission.MANAGE_ACCOUNTING
+
+    def get_serializer_class(self):
+        return (
+            CustomerOpeningBalanceCreateSerializer if self.request.method == "POST"
+            else CustomerOpeningBalanceSerializer
+        )
+
+    def get_queryset(self):
+        qs = annotate_opening_balance_settlement(CustomerOpeningBalance.objects.all())
+        for param, field in (("customer", "customer_id"), ("status", "status")):
+            value = self.request.query_params.get(param)
+            if value:
+                qs = qs.filter(**{field: value})
+        return qs
+
+    def create(self, request, *args, **kwargs):
+        return _create_idempotently(self, request, CustomerOpeningBalanceSerializer)
+
+
+class CustomerOpeningBalanceDetailView(OrganizationScopedMixin, generics.RetrieveAPIView):
+    permission_classes = [HasOrgPermission]
+    serializer_class = CustomerOpeningBalanceSerializer
+    required_permission = Permission.VIEW_INVOICES
+
+    def get_queryset(self):
+        return annotate_opening_balance_settlement(CustomerOpeningBalance.objects.all())
+
+
+class CustomerOpeningBalanceVoidView(OrganizationScopedMixin, APIView):
+    permission_classes = [HasOrgPermission]
+    required_permission = Permission.MANAGE_ACCOUNTING
+
+    def post(self, request, pk):
+        opening_balance = void_customer_opening_balance(
+            opening_balance_id=pk, organization=request.organization, actor=request.user
+        )
+        return Response(CustomerOpeningBalanceSerializer(opening_balance).data)

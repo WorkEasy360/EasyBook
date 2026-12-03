@@ -380,14 +380,21 @@ export interface InvoiceUpdateInput {
 // ------------------------------------------------------------------ payments
 
 /**
- * sales.PaymentAllocationSerializer. `invoice: null` is the one row the
- * backend writes for any unallocated remainder — unapplied customer credit.
+ * sales.PaymentAllocationSerializer. An allocation settles an invoice OR a
+ * customer opening balance; the one row with both null is the unallocated
+ * remainder — unapplied customer credit.
  */
 export interface PaymentAllocation {
   id: UUID;
   invoice: UUID | null;
+  opening_balance: UUID | null;
   amount: DecimalString;
 }
+
+/** One payment allocation as sent: exactly one of invoice_id / opening_balance_id. */
+export type PaymentAllocationInput =
+  | { invoice_id: UUID; amount: DecimalString }
+  | { opening_balance_id: UUID; amount: DecimalString };
 
 export type PaymentMethod = "cash" | "bank_transfer" | "cheque" | "card" | "upi" | "other";
 
@@ -426,7 +433,7 @@ export interface CustomerPaymentInput {
   /** Required by the service when the payment exceeds its allocations. */
   unapplied_credit_account_id?: UUID | null;
   notes?: string;
-  allocations?: Array<{ invoice_id: UUID; amount: DecimalString }>;
+  allocations?: PaymentAllocationInput[];
 }
 
 // -------------------------------------------------------------- credit notes
@@ -617,6 +624,52 @@ export interface CustomerRefundInput {
   amount: DecimalString;
   source_account_id: UUID;
   payment_method?: PaymentMethod;
+  reference?: string;
+  notes?: string;
+}
+
+// --------------------------------------------------------- opening balances
+
+export type OpeningBalanceStatus = "open" | "void";
+
+/**
+ * sales.CustomerOpeningBalanceSerializer — what a customer already owed when
+ * the books started. Posted to receivables against an equity account; never
+ * revenue or GST. `amount_paid`/`amount_due` are derived by the server
+ * (amount_due is 0 once void).
+ */
+export interface CustomerOpeningBalance {
+  id: UUID;
+  customer: UUID;
+  number: string;
+  status: OpeningBalanceStatus;
+  reference: string;
+  opening_date: DateString;
+  due_date: DateString;
+  amount: DecimalString;
+  currency: string;
+  receivable_account: UUID;
+  contra_account: UUID;
+  accounting_journal: UUID | null;
+  notes: string;
+  amount_paid: DecimalString;
+  amount_due: DecimalString;
+  voided_at: DateTimeString | null;
+  created_at: DateTimeString;
+  updated_at: DateTimeString;
+}
+
+/** sales.CustomerOpeningBalanceCreateSerializer */
+export interface CustomerOpeningBalanceInput {
+  customer_id: UUID;
+  opening_date: DateString;
+  /** Defaults to the opening date on the server. */
+  due_date?: DateString | null;
+  amount: DecimalString;
+  /** An asset (receivable) account. */
+  receivable_account_id: UUID;
+  /** An equity account, e.g. Opening Balance Equity. */
+  contra_account_id: UUID;
   reference?: string;
   notes?: string;
 }

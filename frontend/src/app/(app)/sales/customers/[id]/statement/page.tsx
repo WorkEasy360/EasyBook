@@ -12,6 +12,7 @@ import { serverApi, tryServer } from "@/lib/api/server";
 import { ApiError, referenceOf } from "@/lib/api/errors";
 import { requireSession } from "@/lib/auth/context";
 import { PERMISSIONS, roleHasPermission } from "@/lib/authz/permissions";
+import { money } from "@/lib/money";
 import { formatDate, todayInZone } from "@/lib/datetime";
 import type { RawSearchParams } from "@/lib/list-query";
 import { isReversedRange, rangePresets, reportTimestamp, resolveReportRange } from "@/features/reports/period";
@@ -120,8 +121,24 @@ export default async function CustomerStatementPage({
         <PeriodCaption from={statement.period.from_date} to={statement.period.to_date} />
 
         <StatGrid columns={4}>
-          <StatCard label="Opening balance" value={<Money value={statement.opening_balance} currency={currency} />} />
-          <StatCard label="Invoiced" value={<Money value={statement.totals.invoiced} currency={currency} />} />
+          <StatCard
+            label="Brought forward"
+            value={<Money value={statement.opening_balance} currency={currency} />}
+            hint={`Owed before ${formatDate(statement.period.from_date)}`}
+          />
+          <StatCard
+            label="Invoiced"
+            value={<Money value={statement.totals.invoiced} currency={currency} />}
+            {...(money(statement.totals.opening_balances).gt(0)
+              ? {
+                  hint: (
+                    <>
+                      Plus opening balances <Money value={statement.totals.opening_balances} currency={currency} />
+                    </>
+                  ),
+                }
+              : {})}
+          />
           <StatCard
             label="Received"
             value={<Money value={statement.totals.received} currency={currency} />}
@@ -160,7 +177,7 @@ export default async function CustomerStatementPage({
                 <tr>
                   <td className="px-4 py-2.5 tabular text-ink-600">{formatDate(statement.period.from_date)}</td>
                   <td className="px-4 py-2.5 font-medium text-ink-800" colSpan={3}>
-                    Opening balance
+                    Brought forward
                   </td>
                   <td className="px-4 py-2.5" />
                   <td className="px-4 py-2.5" />

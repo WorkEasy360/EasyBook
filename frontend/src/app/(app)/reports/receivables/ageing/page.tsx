@@ -8,6 +8,7 @@ import { dateParamOf, type RawSearchParams } from "@/lib/list-query";
 import { AgeingView } from "@/features/reports/ageing-view";
 import { reportEntry } from "@/features/reports/catalogue";
 import { invoiceReportColumns } from "@/features/reports/document-columns";
+import { receivableDocumentHref } from "@/features/sales/statement";
 import { asOfPresets, reportTimestamp } from "@/features/reports/period";
 import {
   AsOfControls,
@@ -24,7 +25,8 @@ const ENTRY = reportEntry(PATH);
 export const metadata: Metadata = { title: ENTRY.title };
 
 /**
- * Unpaid posted invoices bucketed by days past their due date, as of a date.
+ * Unpaid posted invoices and customer opening balances, bucketed by days past
+ * their due date, as of a date.
  * Bucket boundaries, days overdue and every total are the engine's
  * (reports/selectors/receivables.py).
  */
@@ -67,10 +69,10 @@ export default async function ReceivablesAgeingPage({ searchParams }: { searchPa
         <AgeingView
           report={result.data}
           columns={invoiceReportColumns<InvoiceAgeingRow>({ daysOverdue: (row) => row.days_overdue })}
-          getRowId={(row) => row.invoice_id}
-          getRowHref={(row) => `/sales/invoices/${row.invoice_id}`}
-          documentNoun="invoice"
-          emptyDescription="Every posted invoice has been paid in full."
+          getRowId={(row) => row.document_id}
+          getRowHref={(row) => receivableDocumentHref(row)}
+          documentNoun="receivable"
+          emptyDescription="Every posted invoice and customer opening balance has been paid in full."
           pathname={PATH}
         />
       )}

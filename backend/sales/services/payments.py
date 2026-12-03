@@ -13,8 +13,9 @@ from core.exceptions import ApplicationError
 from sales.accounting_bridge import post_sales_journal
 from sales.models.customer import Customer
 from sales.models.invoice import Invoice, InvoiceStatus
+from sales.models.opening_balance import CustomerOpeningBalance, OpeningBalanceStatus
 from sales.models.payment import CustomerPayment, PaymentAllocation, PaymentMethod
-from sales.selectors import get_invoice_amount_due
+from sales.selectors import get_invoice_amount_due, get_opening_balance_amount_due
 from sales.services.invoices import refresh_invoice_payment_status
 
 PAYMENT_NUMBER_SEQUENCE_KEY = "payment"
@@ -46,7 +47,7 @@ def record_payment(
     actor=None,
 ) -> CustomerPayment:
     """Records one customer payment and allocates it across one or more
-    invoices in a single atomic operation — see sales/CLAUDE.md and root
+    invoices (or customer opening balances) in a single atomic operation — see sales/CLAUDE.md and root
     CLAUDE.md §9/§27. Any amount not explicitly allocated becomes unapplied
     customer credit (a PaymentAllocation with invoice=None), never a
     negative invoice balance and never silent over-allocation.
@@ -69,14 +70,57 @@ def record_payment(
     assert_base_currency(organization=organization, currency=currency)
 
     locked_invoices = {}
+    locked_opening_balances = {}
     allocated_total = Decimal("0")
     validated_allocations = []
     for entry in allocations:
-        invoice_id = entry["invoice"].id
         alloc_amount = entry["amount"]
         if alloc_amount <= 0:
             raise ApplicationError("Allocation amount must be positive.", code="allocation_amount_invalid")
+        if ("invoice" in entry) == ("opening_balance" in entry):
+            raise ApplicationError(
+                "Each allocation targets exactly one invoice or one opening balance.", code="allocation_target_invalid"
+            )
 
+        if "opening_balance" in entry:
+            opening_balance_id = entry["opening_balance"].id
+            opening_balance = locked_opening_balances.get(opening_balance_id)
+            if opening_balance is None:
+                try:
+                    opening_balance = CustomerOpeningBalance.objects.select_for_update().get(
+                        id=opening_balance_id, organization=organization
+                    )
+                except CustomerOpeningBalance.DoesNotExist:
+                    raise ApplicationError(
+                        "Opening balance not found.", code="opening_balance_not_found", status_code=404
+                    )
+                locked_opening_balances[opening_balance_id] = opening_balance
+            if opening_balance.customer_id != customer.id:
+                raise ApplicationError(
+                    "Opening balance does not belong to this customer.", code="opening_balance_customer_mismatch"
+                )
+            if opening_balance.status != OpeningBalanceStatus.OPEN:
+                raise ApplicationError(
+                    "Cannot allocate a payment to a void opening balance.", code="opening_balance_not_payable"
+                )
+            already_allocated_here = sum(
+                (a["amount"] for a in validated_allocations if a.get("opening_balance") is opening_balance),
+                Decimal("0"),
+            )
+            due = get_opening_balance_amount_due(opening_balance=opening_balance) - already_allocated_here
+            if alloc_amount > due:
+                raise ApplicationError(
+                    f"Allocation ({alloc_amount}) exceeds the amount due on this opening balance ({due}).",
+                    code="over_allocation",
+                )
+            allocated_total += alloc_amount
+            validated_allocations.append(
+                {"opening_balance": opening_balance, "amount": alloc_amount,
+                 "receivable_account_id": opening_balance.receivable_account_id}
+            )
+            continue
+
+        invoice_id = entry["invoice"].id
         # Locked so two concurrent payments against the same invoice can
         # never both succeed in over-allocating it — same pattern as
         # inventory.services.movements.record_stock_movement's negative-stock guard.
@@ -97,7 +141,7 @@ def record_payment(
             )
 
         already_allocated_here = sum(
-            (a["amount"] for a in validated_allocations if a["invoice"].id == invoice_id), Decimal("0")
+            (a["amount"] for a in validated_allocations if a.get("invoice") is invoice), Decimal("0")
         )
         due = get_invoice_amount_due(invoice=invoice) - already_allocated_here
         if alloc_amount > due:
@@ -107,7 +151,9 @@ def record_payment(
             )
 
         allocated_total += alloc_amount
-        validated_allocations.append({"invoice": invoice, "amount": alloc_amount})
+        validated_allocations.append(
+            {"invoice": invoice, "amount": alloc_amount, "receivable_account_id": invoice.receivable_account_id}
+        )
 
     if allocated_total > amount:
         raise ApplicationError(
@@ -138,7 +184,7 @@ def record_payment(
 
     credit_by_account = defaultdict(lambda: Decimal("0"))
     for entry in validated_allocations:
-        credit_by_account[entry["invoice"].receivable_account_id] += entry["amount"]
+        credit_by_account[entry["receivable_account_id"]] += entry["amount"]
     if remainder > 0:
         credit_by_account[unapplied_credit_account.id] += remainder
 
@@ -175,13 +221,14 @@ def record_payment(
     )
     for entry in validated_allocations:
         PaymentAllocation.objects.create(
-            organization=organization, payment=payment, invoice=entry["invoice"], amount=entry["amount"]
+            organization=organization, payment=payment, invoice=entry.get("invoice"),
+            opening_balance=entry.get("opening_balance"), amount=entry["amount"],
         )
     if remainder > 0:
         PaymentAllocation.objects.create(organization=organization, payment=payment, invoice=None, amount=remainder)
 
-    for entry in validated_allocations:
-        refresh_invoice_payment_status(invoice=entry["invoice"], actor=actor)
+    for invoice in locked_invoices.values():
+        refresh_invoice_payment_status(invoice=invoice, actor=actor)
 
     record_audit(
         organization_id=organization.id,

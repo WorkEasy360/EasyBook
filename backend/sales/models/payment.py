@@ -63,10 +63,11 @@ class CustomerPayment(TenantScopedModel):
 
 
 class PaymentAllocation(TenantScopedModel):
-    """One slice of a CustomerPayment applied to an Invoice — or, when
-    `invoice` is null, held as unapplied customer credit (root CLAUDE.md
+    """One slice of a CustomerPayment applied to an Invoice, or to a
+    CustomerOpeningBalance (a balance carried over from before these books) —
+    or, when both are null, held as unapplied customer credit (root CLAUDE.md
     §27 overpayment policy: excess becomes credit, never a negative invoice
-    balance). Append-only, like the payment it belongs to; correcting a
+    balance). Never both (database constraint). Append-only, like the payment it belongs to; correcting a
     misallocation is out of scope for this phase (no reverse_payment
     service exists — see sales/CLAUDE.md).
     """
@@ -75,11 +76,19 @@ class PaymentAllocation(TenantScopedModel):
     invoice = models.ForeignKey(
         "sales.Invoice", null=True, blank=True, on_delete=models.PROTECT, related_name="payment_allocations"
     )
+    opening_balance = models.ForeignKey(
+        "sales.CustomerOpeningBalance", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="payment_allocations",
+    )
     amount = models.DecimalField(max_digits=18, decimal_places=2)
 
     class Meta:
         constraints = [
             models.CheckConstraint(condition=models.Q(amount__gt=0), name="payment_allocation_amount_positive"),
+            models.CheckConstraint(
+                condition=models.Q(invoice__isnull=True) | models.Q(opening_balance__isnull=True),
+                name="payment_allocation_one_target",
+            ),
         ]
         indexes = [
             models.Index(fields=["organization", "invoice"]),
@@ -87,7 +96,12 @@ class PaymentAllocation(TenantScopedModel):
         ]
 
     def __str__(self):
-        target = f"invoice:{self.invoice_id}" if self.invoice_id else "unapplied_credit"
+        if self.invoice_id:
+            target = f"invoice:{self.invoice_id}"
+        elif self.opening_balance_id:
+            target = f"opening_balance:{self.opening_balance_id}"
+        else:
+            target = "unapplied_credit"
         return f"{self.payment_id}->{target}:{self.amount}"
 
     def save(self, *args, **kwargs):

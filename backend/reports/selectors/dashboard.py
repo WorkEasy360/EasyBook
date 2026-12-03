@@ -8,8 +8,8 @@ so a dashboard total always equals the report a card opens:
   expenses + other expense; Net Profit = ``net_profit``. The monthly chart uses the same aggregate
   grouped by month, and its months sum to the P&L totals (tested).
 - Receivables / Payables - the outstanding invoices/bills behind the AR/AP ageing reports (SENT/
-  PARTIALLY_PAID invoices, OPEN/PARTIALLY_PAID bills, with an amount due after allocations and issued
-  credits). "Overdue" is due_date before the as-of date, as in ``get_overdue_invoices``. These are
+  PARTIALLY_PAID invoices plus OPEN customer opening balances, OPEN/PARTIALLY_PAID bills, with an amount
+  due after allocations and issued credits). "Overdue" is due_date before the as-of date, as in ``get_overdue_invoices``. These are
   AS-OF balances, never period amounts.
 - Cash & Bank - book balances of bank-kind ``BankAccount`` ledgers, the same definition the Cash Flow
   statement's closing cash uses. A credit card is a liability and is not cash.
@@ -190,7 +190,13 @@ def _split_by_due(queryset, *, as_of) -> dict:
 
 
 def receivables_position(*, organization, as_of) -> dict:
-    return _split_by_due(outstanding_invoices(organization=organization), as_of=as_of)
+    """Outstanding invoices plus outstanding customer opening balances - the two document kinds the AR
+    ageing report is built from."""
+    from sales.selectors import get_outstanding_opening_balances
+
+    invoices = _split_by_due(outstanding_invoices(organization=organization), as_of=as_of)
+    openings = _split_by_due(get_outstanding_opening_balances(organization=organization), as_of=as_of)
+    return {key: invoices[key] + openings[key] for key in invoices}
 
 
 def payables_position(*, organization, as_of) -> dict:

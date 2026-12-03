@@ -21,6 +21,8 @@ const SOURCE_ROUTES: Record<string, { label: string; route: string | null }> = {
   "sales.Invoice": { label: "Invoice", route: "/sales/invoices" },
   "sales.CreditNote": { label: "Credit note", route: "/sales/credit-notes" },
   "sales.CustomerPayment": { label: "Payment received", route: "/sales/payments" },
+  "sales.CustomerRefund": { label: "Refund", route: "/sales/refunds" },
+  "sales.CustomerOpeningBalance": { label: "Customer opening balance", route: "/sales/opening-balances" },
   "sales.DeliveryChallan": { label: "Delivery challan", route: "/sales/deliveries" },
   "purchases.Bill": { label: "Bill", route: "/purchases/bills" },
   "purchases.Expense": { label: "Expense", route: "/purchases/expenses" },

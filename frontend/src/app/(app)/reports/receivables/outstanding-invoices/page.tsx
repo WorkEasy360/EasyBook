@@ -42,8 +42,8 @@ export default async function OutstandingInvoicesPage() {
         columns={invoiceReportColumns()}
         data={result.ok ? wholeList(result.data.rows) : undefined}
         error={result.ok ? null : (result.error as ApiError)}
-        getRowId={(row) => row.invoice_id}
-        getRowHref={(row) => `/sales/invoices/${row.invoice_id}`}
+        getRowId={(row) => row.document_id}
+        getRowHref={(row) => `/sales/invoices/${row.document_id}`}
         emptyTitle="No outstanding invoices"
         emptyDescription="Every posted invoice has been paid in full."
         page={1}

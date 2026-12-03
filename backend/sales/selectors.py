@@ -53,13 +53,14 @@ def get_invoice_amount_due(*, invoice) -> Decimal:
 
 def get_payment_unapplied_amount(*, payment) -> Decimal:
     """The portion of a CustomerPayment held as unapplied customer credit
-    (a PaymentAllocation row with invoice=None) — see root CLAUDE.md §27
+    (a PaymentAllocation row with neither an invoice nor an opening
+    balance) — see root CLAUDE.md §27
     overpayment policy."""
     from sales.models.payment import PaymentAllocation
 
-    total = PaymentAllocation.objects.filter(payment=payment, invoice__isnull=True).aggregate(total=Sum("amount"))[
-        "total"
-    ]
+    total = PaymentAllocation.objects.filter(
+        payment=payment, invoice__isnull=True, opening_balance__isnull=True
+    ).aggregate(total=Sum("amount"))["total"]
     return total or Decimal("0")
 
 
@@ -139,3 +140,50 @@ def annotate_invoice_settlement(queryset):
         amount_paid=Coalesce(Subquery(paid, output_field=_MONEY), Value(Decimal("0")), output_field=_MONEY),
         amount_credited=Coalesce(Subquery(credited, output_field=_MONEY), Value(Decimal("0")), output_field=_MONEY),
     ).annotate(amount_due=F("total") - F("amount_paid") - F("amount_credited"))
+
+
+# --- customer opening balances (models/opening_balance.py) ---------------------------------------
+
+
+def get_opening_balance_amount_paid(*, opening_balance) -> Decimal:
+    from sales.models.payment import PaymentAllocation
+
+    total = PaymentAllocation.objects.filter(opening_balance=opening_balance).aggregate(total=Sum("amount"))["total"]
+    return total or Decimal("0")
+
+
+def get_opening_balance_amount_due(*, opening_balance) -> Decimal:
+    """Zero for a void opening balance (it was reversed); otherwise amount less payments applied."""
+    from sales.models.opening_balance import OpeningBalanceStatus
+
+    if opening_balance.status == OpeningBalanceStatus.VOID:
+        return Decimal("0")
+    return opening_balance.amount - get_opening_balance_amount_paid(opening_balance=opening_balance)
+
+
+def annotate_opening_balance_settlement(queryset):
+    """``amount_paid`` and ``amount_due`` as SQL subqueries - the same definitions as the two functions
+    above for OPEN rows (filter VOID out before relying on amount_due)."""
+    from sales.models.payment import PaymentAllocation
+
+    paid = (
+        PaymentAllocation.objects.filter(opening_balance=OuterRef("pk"))
+        .order_by()
+        .values("opening_balance")
+        .annotate(total=Sum("amount"))
+        .values("total")
+    )
+    return queryset.annotate(
+        amount_paid=Coalesce(Subquery(paid, output_field=_MONEY), Value(Decimal("0")), output_field=_MONEY),
+    ).annotate(amount_due=F("amount") - F("amount_paid"))
+
+
+def get_outstanding_opening_balances(*, organization):
+    """OPEN opening balances with something still due, settlement annotated - the receivables
+    counterpart of get_outstanding_invoices."""
+    from sales.models.opening_balance import CustomerOpeningBalance, OpeningBalanceStatus
+
+    return annotate_opening_balance_settlement(
+        CustomerOpeningBalance.objects.filter(organization=organization, status=OpeningBalanceStatus.OPEN)
+        .select_related("customer")
+    ).filter(amount_due__gt=0)

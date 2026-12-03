@@ -80,7 +80,10 @@ class CustomerStatementTests(ReceivablesTestsBase):
                 ("payment", D("0"), D("250"), D("300")),
             ],
         )
-        self.assertEqual(result["totals"], {"invoiced": D("300"), "credited": D("50"), "received": D("250"), "refunded": D("0")})
+        self.assertEqual(result["totals"], {
+            "opening_balances": D("0"), "invoiced": D("300"), "credited": D("50"), "received": D("250"),
+            "refunded": D("0"),
+        })
         self.assertEqual(result["closing_balance"], D("300"))
         self.assertEqual(result["customer"]["display_name"], "Alpha Co")
 

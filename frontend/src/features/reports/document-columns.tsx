@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Column } from "@/components/ui/data-table";
 import { Money } from "@/components/ui/money";
-import { BILL_STATUS, INVOICE_STATUS, StatusBadge } from "@/components/ui/status-badge";
+import { BILL_STATUS, INVOICE_STATUS, OPENING_BALANCE_STATUS, StatusBadge } from "@/components/ui/status-badge";
 import { formatDate } from "@/lib/datetime";
 import type { BillReportRow, InvoiceReportRow } from "@/types/api/reports";
 
@@ -20,7 +20,16 @@ export function invoiceReportColumns<Row extends InvoiceReportRow>(
     {
       key: "invoice_number",
       header: "Invoice",
-      cell: (row) => <span className="tabular">{row.invoice_number || "Invoice"}</span>,
+      // AR ageing also carries customer opening balances (document_type), labelled as such.
+      cell: (row) =>
+        row.document_type === "opening_balance" ? (
+          <span>
+            <span className="tabular">{row.invoice_number}</span>
+            <span className="block text-xs text-ink-500">Opening balance</span>
+          </span>
+        ) : (
+          <span className="tabular">{row.invoice_number || "Invoice"}</span>
+        ),
     },
     {
       key: "customer_name",
@@ -58,7 +67,13 @@ export function invoiceReportColumns<Row extends InvoiceReportRow>(
       key: "status",
       header: "Status",
       hideBelow: "lg",
-      cell: (row) => <StatusBadge status={row.status} map={INVOICE_STATUS} size="sm" />,
+      cell: (row) => (
+        <StatusBadge
+          status={row.status}
+          map={row.document_type === "opening_balance" ? OPENING_BALANCE_STATUS : INVOICE_STATUS}
+          size="sm"
+        />
+      ),
     },
     {
       key: "total",

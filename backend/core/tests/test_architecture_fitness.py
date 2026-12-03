@@ -200,6 +200,7 @@ class CriticalPostsAreIdempotentTests(TestCase):
     CRITICAL_CREATE_VIEWS = [
         ("sales/api/views.py", "CustomerPaymentListCreateView"),
         ("sales/api/views.py", "CustomerRefundListCreateView"),
+        ("sales/api/views.py", "CustomerOpeningBalanceListCreateView"),
         ("purchases/api/views.py", "VendorPaymentListCreateView"),
     ]
     # A view may delegate to its module's shared helper instead of reading the header itself,

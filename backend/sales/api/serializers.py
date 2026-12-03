@@ -11,6 +11,7 @@ from sales.models.credit_note import CreditNote, CreditNoteLine
 from sales.models.customer import Customer
 from sales.models.delivery import DeliveryChallan, DeliveryChallanLine
 from sales.models.invoice import Invoice, InvoiceLine
+from sales.models.opening_balance import CustomerOpeningBalance
 from sales.models.payment import CustomerPayment, PaymentAllocation
 from sales.models.quote import Quote, QuoteLine
 from sales.models.recurring_invoice import RecurringInvoiceTemplate, RecurringInvoiceTemplateLine
@@ -20,6 +21,7 @@ from sales.services.credit_notes import create_credit_note, replace_credit_note_
 from sales.services.customers import create_customer, update_customer
 from sales.services.deliveries import create_delivery_challan, replace_delivery_lines
 from sales.services.invoices import convert_quote_to_invoice, create_invoice, replace_invoice_lines
+from sales.services.opening_balances import record_customer_opening_balance
 from sales.services.payments import record_payment
 from sales.services.quotes import create_quote, replace_quote_lines
 from sales.services.recurring_invoices import create_recurring_template, update_recurring_template
@@ -477,13 +479,21 @@ class InvoiceVoidSerializer(serializers.Serializer):
 class PaymentAllocationSerializer(serializers.ModelSerializer):
     class Meta:
         model = PaymentAllocation
-        fields = ["id", "invoice", "amount"]
+        fields = ["id", "invoice", "opening_balance", "amount"]
         read_only_fields = fields
 
 
 class PaymentAllocationInputSerializer(serializers.Serializer):
-    invoice_id = serializers.UUIDField()
+    """Exactly one of ``invoice_id`` / ``opening_balance_id``."""
+
+    invoice_id = serializers.UUIDField(required=False, allow_null=True, default=None)
+    opening_balance_id = serializers.UUIDField(required=False, allow_null=True, default=None)
     amount = serializers.DecimalField(max_digits=18, decimal_places=2)
+
+    def validate(self, attrs):
+        if (attrs["invoice_id"] is None) == (attrs["opening_balance_id"] is None):
+            raise serializers.ValidationError("Give exactly one of invoice_id or opening_balance_id.")
+        return attrs
 
 
 class CustomerPaymentSerializer(serializers.ModelSerializer):
@@ -535,14 +545,26 @@ class CustomerPaymentCreateSerializer(serializers.Serializer):
             _get_or_404(Account, unapplied_credit_account_id, "Account") if unapplied_credit_account_id else None
         )
         raw_allocations = validated_data.pop("allocations")
-        invoice_ids = {a["invoice_id"] for a in raw_allocations}
+        invoice_ids = {a["invoice_id"] for a in raw_allocations if a["invoice_id"]}
         invoices_by_id = {i.id: i for i in Invoice.objects.filter(id__in=invoice_ids)}
         if len(invoices_by_id) != len(invoice_ids):
             raise ApplicationError(
                 "One or more invoices were not found in this organization.", code="invoice_not_found",
                 status_code=404,
             )
-        allocations = [{"invoice": invoices_by_id[a["invoice_id"]], "amount": a["amount"]} for a in raw_allocations]
+        opening_ids = {a["opening_balance_id"] for a in raw_allocations if a["opening_balance_id"]}
+        openings_by_id = {o.id: o for o in CustomerOpeningBalance.objects.filter(id__in=opening_ids)}
+        if len(openings_by_id) != len(opening_ids):
+            raise ApplicationError(
+                "One or more opening balances were not found in this organization.",
+                code="opening_balance_not_found", status_code=404,
+            )
+        allocations = [
+            {"invoice": invoices_by_id[a["invoice_id"]], "amount": a["amount"]}
+            if a["invoice_id"]
+            else {"opening_balance": openings_by_id[a["opening_balance_id"]], "amount": a["amount"]}
+            for a in raw_allocations
+        ]
 
         return record_payment(
             organization=request.organization, customer=customer, destination_account=destination_account,
@@ -831,4 +853,60 @@ class CustomerRefundCreateSerializer(serializers.Serializer):
         source_account = _get_or_404(Account, validated_data.pop("source_account_id"), "Account")
         return record_refund(
             organization=request.organization, source_account=source_account, actor=request.user, **validated_data
+        )
+
+
+class CustomerOpeningBalanceSerializer(serializers.ModelSerializer):
+    """``amount_paid``/``amount_due`` come from annotate_opening_balance_settlement on the view's
+    queryset (zero due once void)."""
+
+    amount_paid = serializers.SerializerMethodField()
+    amount_due = serializers.SerializerMethodField()
+
+    class Meta:
+        model = CustomerOpeningBalance
+        fields = [
+            "id", "customer", "number", "status", "reference", "opening_date", "due_date", "amount", "currency",
+            "receivable_account", "contra_account", "accounting_journal", "notes", "amount_paid", "amount_due",
+            "voided_at", "created_at", "updated_at",
+        ]
+        read_only_fields = fields
+
+    def _paid(self, opening_balance):
+        paid = getattr(opening_balance, "amount_paid", None)
+        if paid is None:
+            from sales.selectors import get_opening_balance_amount_paid
+
+            paid = get_opening_balance_amount_paid(opening_balance=opening_balance)
+        return paid
+
+    def get_amount_paid(self, opening_balance) -> str:
+        return str(self._paid(opening_balance))
+
+    def get_amount_due(self, opening_balance) -> str:
+        from sales.models.opening_balance import OpeningBalanceStatus
+
+        if opening_balance.status == OpeningBalanceStatus.VOID:
+            return str(Decimal("0.00"))
+        return str(opening_balance.amount - self._paid(opening_balance))
+
+
+class CustomerOpeningBalanceCreateSerializer(serializers.Serializer):
+    customer_id = serializers.UUIDField()
+    opening_date = serializers.DateField()
+    due_date = serializers.DateField(required=False, allow_null=True, default=None)
+    amount = serializers.DecimalField(max_digits=18, decimal_places=2)
+    receivable_account_id = serializers.UUIDField()
+    contra_account_id = serializers.UUIDField()
+    currency = serializers.PrimaryKeyRelatedField(queryset=Currency.objects.all(), required=False, default=None)
+    reference = serializers.CharField(required=False, allow_blank=True, default="", max_length=255)
+    notes = serializers.CharField(required=False, allow_blank=True, default="")
+
+    def create(self, validated_data):
+        request = self.context["request"]
+        receivable_account = _get_or_404(Account, validated_data.pop("receivable_account_id"), "Account")
+        contra_account = _get_or_404(Account, validated_data.pop("contra_account_id"), "Account")
+        return record_customer_opening_balance(
+            organization=request.organization, receivable_account=receivable_account,
+            contra_account=contra_account, actor=request.user, **validated_data,
         )

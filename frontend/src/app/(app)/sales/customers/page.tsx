@@ -5,6 +5,7 @@ import { PageBody } from "@/components/ui/detail";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { FilterBar } from "@/components/ui/filter-bar";
 import { Badge } from "@/components/ui/badge";
+import { LinkButton } from "@/components/ui/link-button";
 import { Money } from "@/components/ui/money";
 import { ForbiddenState } from "@/components/ui/states";
 import { serverApi, tryServer } from "@/lib/api/server";
@@ -114,14 +115,19 @@ export default async function CustomersPage({
         title="Customers"
         description="People and businesses you invoice."
         actions={
-          canManage ? (
-            <Link
-              href="/sales/customers/new"
-              className="inline-flex h-9 items-center rounded-md border border-brand-700 bg-brand-700 px-3.5 text-sm font-medium text-white transition-colors hover:bg-brand-800"
-            >
-              New customer
-            </Link>
-          ) : null
+          <>
+            {roleHasPermission(session.role, PERMISSIONS.VIEW_INVOICES) ? (
+              <LinkButton href="/sales/opening-balances">Opening balances</LinkButton>
+            ) : null}
+            {canManage ? (
+              <Link
+                href="/sales/customers/new"
+                className="inline-flex h-9 items-center rounded-md border border-brand-700 bg-brand-700 px-3.5 text-sm font-medium text-white transition-colors hover:bg-brand-800"
+              >
+                New customer
+              </Link>
+            ) : null}
+          </>
         }
       />
 

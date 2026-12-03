@@ -77,10 +77,12 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       header: "Unapplied",
       numeric: true,
       hideBelow: "md",
-      // The backend writes at most one allocation without an invoice: the
-      // unapplied remainder. Its amount is shown as returned, not computed.
+      // The backend writes at most one allocation with neither an invoice nor
+      // an opening balance: the unapplied remainder. Shown as returned, not computed.
       cell: (row) => {
-        const unapplied = row.allocations.find((allocation) => allocation.invoice === null);
+        const unapplied = row.allocations.find(
+          (allocation) => allocation.invoice === null && allocation.opening_balance === null,
+        );
         return unapplied ? <Money value={unapplied.amount} currency={row.currency} /> : <span className="text-ink-400">—</span>;
       },
     },

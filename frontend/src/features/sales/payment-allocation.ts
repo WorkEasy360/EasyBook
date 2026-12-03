@@ -1,6 +1,7 @@
 import Big from "big.js";
 import { isValidDecimal } from "@/lib/money";
 import type { DecimalString } from "@/lib/api/types";
+import type { PaymentAllocationInput } from "@/types/api/sales";
 
 /**
  * Form-time ESTIMATE of how a customer payment splits across invoices.
@@ -61,16 +62,30 @@ export function allocationProblem(raw: string | undefined, amountDue: DecimalStr
   if (!value) return "Enter an amount.";
   if (value.lte(0)) return "Enter an amount above zero, or leave it blank.";
   const due = parse(amountDue);
-  if (due && value.gt(due)) return "More than this invoice's balance due.";
+  if (due && value.gt(due)) return "More than the balance due.";
   return null;
 }
 
+/**
+ * Allocation rows are keyed by invoice id, or by `openingBalanceKey(id)` for a
+ * customer opening balance — one record holds both kinds of receivable.
+ */
+const OPENING_BALANCE_PREFIX = "ob:";
+
+export function openingBalanceKey(openingBalanceId: string): string {
+  return `${OPENING_BALANCE_PREFIX}${openingBalanceId}`;
+}
+
 /** Only the rows with an amount, in the API's shape. */
-export function allocationsInput(allocations: Record<string, string>): Array<{ invoice_id: string; amount: DecimalString }> {
+export function allocationsInput(allocations: Record<string, string>): PaymentAllocationInput[] {
   return Object.entries(allocations)
     .filter(([, raw]) => {
       const value = parse(raw);
       return value !== null && value.gt(0);
     })
-    .map(([invoiceId, raw]) => ({ invoice_id: invoiceId, amount: raw.trim() }));
+    .map(([key, raw]) =>
+      key.startsWith(OPENING_BALANCE_PREFIX)
+        ? { opening_balance_id: key.slice(OPENING_BALANCE_PREFIX.length), amount: raw.trim() }
+        : { invoice_id: key, amount: raw.trim() },
+    );
 }

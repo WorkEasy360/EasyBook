@@ -17,6 +17,7 @@ from sales.services.credit_notes import create_credit_note, issue_credit_note
 from sales.services.customers import create_customer
 from sales.services.deliveries import create_delivery_challan
 from sales.services.invoices import create_invoice, post_invoice
+from sales.services.opening_balances import record_customer_opening_balance
 from sales.services.payments import record_payment
 from sales.services.quotes import create_quote
 from sales.services.recurring_invoices import create_recurring_template
@@ -166,6 +167,13 @@ class RawSQLRLSTests(TransactionTestCase):
                 start_date=datetime.date(2026, 4, 1), receivable_account=ar_account_b,
                 lines=[{"item": item_b_invoice, "quantity": Decimal("1"), "unit_price": Decimal("10.00")}],
             )
+            equity_b = create_account(
+                organization=self.org_b, code="3900", name="Opening Balance Equity", account_type=AccountType.EQUITY
+            )
+            record_customer_opening_balance(
+                organization=self.org_b, customer_id=customer_b.id, opening_date=datetime.date(2026, 4, 1),
+                amount=Decimal("40.00"), receivable_account=ar_account_b, contra_account=equity_b,
+            )
 
     def test_rls_blocks_direct_sql_without_tenant_context(self):
         clear_tenant_context()
@@ -202,6 +210,8 @@ class RawSQLRLSTests(TransactionTestCase):
             self.assertEqual(cursor.fetchall(), [])
             cursor.execute("SELECT id FROM sales_customerrefund")
             self.assertEqual(cursor.fetchall(), [])
+            cursor.execute("SELECT id FROM sales_customeropeningbalance")
+            self.assertEqual(cursor.fetchall(), [])
 
     def test_rls_direct_sql_scoped_to_org_a_cannot_see_org_b(self):
         with tenant_context(organization_id=self.org_a.id):
@@ -222,3 +232,6 @@ class RawSQLRLSTests(TransactionTestCase):
                 self.assertEqual({row[0] for row in cursor.fetchall()}, {self.credit_note_a.id})
                 cursor.execute("SELECT id FROM sales_recurringinvoicetemplate")
                 self.assertEqual({row[0] for row in cursor.fetchall()}, {self.recurring_template_a.id})
+                # Org B holds an opening balance; org A holds none.
+                cursor.execute("SELECT id FROM sales_customeropeningbalance")
+                self.assertEqual(cursor.fetchall(), [])
