@@ -235,6 +235,7 @@ export const config = {
      */
     // ... and /.well-known/workeasy360-sso, the public document WorkEasy360's automatic sign-in setup reads
     // (src/app/.well-known/workeasy360-sso/route.ts): never a page, never a sign-in redirect.
-    "/((?!_next/static|_next/image|favicon.ico|api/|\.well-known/workeasy360-sso$|.*\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    // "\\." is a literal dot in the pattern: in a JS string a bare "\." is just "." (any character).
+    "/((?!_next/static|_next/image|favicon\\.ico|api/|\\.well-known/workeasy360-sso$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };
