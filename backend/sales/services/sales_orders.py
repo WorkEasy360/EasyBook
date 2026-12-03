@@ -3,7 +3,7 @@ from decimal import Decimal
 from django.db import transaction
 
 from accounting.services.currency import assert_base_currency
-from accounts.services import allocate_sequence_number
+from accounts.services import allocate_sequence_number, assert_module_enabled
 from audit.models import AuditLog
 from audit.services import record as record_audit
 from core.exceptions import ApplicationError
@@ -50,6 +50,7 @@ def create_sales_order(
     tax_treatment: dict | None = None,
     actor=None,
 ) -> SalesOrder:
+    assert_module_enabled(organization=organization, module="sales_orders")
     if customer.organization_id != organization.id:
         raise ApplicationError("Customer must belong to the posting organization.", code="customer_cross_org")
     assert_customer_usable_for_new_transaction(customer=customer)

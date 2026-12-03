@@ -73,8 +73,12 @@ class OrganizationSerializer(serializers.ModelSerializer):
         fields = [
             "id", "name", "legal_name", "default_currency", "timezone",
             "fiscal_year_start_month", "gstin", "is_active", "role", "created_at",
+            "sales_orders_enabled", "delivery_challans_enabled", "purchase_orders_enabled", "goods_receipts_enabled",
         ]
-        read_only_fields = ["id", "is_active", "role", "created_at"]
+        read_only_fields = [
+            "id", "is_active", "role", "created_at",
+            "sales_orders_enabled", "delivery_challans_enabled", "purchase_orders_enabled", "goods_receipts_enabled",
+        ]
 
     def get_role(self, obj):
         membership = getattr(obj, "_requesting_membership", None)
@@ -93,3 +97,14 @@ class OrganizationCreateSerializer(serializers.ModelSerializer):
         organization = Organization.objects.create(**validated_data)
         Membership.objects.create(organization=organization, user=user, role=Role.OWNER)
         return organization
+
+
+class OrganizationSettingsUpdateSerializer(serializers.Serializer):
+    """PATCH organizations/current/ - only accounts.services.EDITABLE_ORGANIZATION_FIELDS."""
+
+    name = serializers.CharField(max_length=255, required=False)
+    legal_name = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    sales_orders_enabled = serializers.BooleanField(required=False)
+    delivery_challans_enabled = serializers.BooleanField(required=False)
+    purchase_orders_enabled = serializers.BooleanField(required=False)
+    goods_receipts_enabled = serializers.BooleanField(required=False)

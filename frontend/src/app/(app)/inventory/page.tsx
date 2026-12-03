@@ -24,6 +24,7 @@ import type {
   LowStockItemRow,
   Warehouse,
 } from "@/types/api/inventory";
+import { moduleEnabled } from "@/lib/modules";
 
 export const metadata: Metadata = { title: "Inventory" };
 
@@ -260,7 +261,9 @@ export default async function InventoryPage({
               buildPageHref={() => "/inventory"}
             />
           </div>
-          {lowRows.length > 0 && roleHasPermission(session.role, PERMISSIONS.MANAGE_PURCHASE_ORDERS) ? (
+          {lowRows.length > 0 &&
+          moduleEnabled(session.organization, "purchase_orders") &&
+          roleHasPermission(session.role, PERMISSIONS.MANAGE_PURCHASE_ORDERS) ? (
             <p className="text-xs text-ink-500">
               Reorder through a{" "}
               <Link href="/purchases/orders/new" className="font-medium text-brand-700 hover:underline">

@@ -3,7 +3,7 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 
-from accounts.services import allocate_sequence_number
+from accounts.services import allocate_sequence_number, assert_module_enabled
 from audit.models import AuditLog
 from audit.services import record as record_audit
 from core.exceptions import ApplicationError
@@ -126,6 +126,7 @@ def create_goods_receipt(
     notes: str = "",
     actor=None,
 ) -> GoodsReceipt:
+    assert_module_enabled(organization=organization, module="goods_receipts")
     if vendor.organization_id != organization.id:
         raise ApplicationError("Vendor must belong to the posting organization.", code="vendor_cross_org")
     assert_vendor_usable_for_new_transaction(vendor=vendor)

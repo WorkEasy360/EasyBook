@@ -6,8 +6,9 @@ const API_BASE_URL = process.env.E2E_API_URL ?? "http://127.0.0.1:8001/api/v1";
 /**
  * Settings pages render from the live API: the active organization
  * (GET organizations/), its members (GET organizations/members/) and the
- * signed-in user (GET auth/me/). Nothing here is editable yet, and the
- * blocked settings are listed rather than offered as forms.
+ * signed-in user (GET auth/me/). The owner edits the organization's name and
+ * optional workflows (PATCH organizations/current/); blocked settings are
+ * listed rather than offered as forms.
  */
 
 test("settings pages show the organization, its members and the signed-in user", async ({ page }) => {
@@ -18,11 +19,11 @@ test("settings pages show the organization, its members and the signed-in user",
   await expectHeading(page, "Settings");
   const main = page.getByRole("main");
   await expect(main.getByRole("heading", { name: "Organization profile" })).toBeVisible();
-  await expect(main.getByText("Frontend Test Co", { exact: true }).first()).toBeVisible();
-  // The fiscal-year blocker is listed, flagged as blocking posting.
-  const blocker = main.getByRole("listitem").filter({ hasText: "Blocks posting" });
-  await expect(blocker).toHaveCount(1);
-  await expect(blocker).toContainText("Fiscal years");
+  // The test user owns this organization, so its name is an editable field.
+  await expect(main.getByRole("textbox", { name: /Organization name/ })).toHaveValue("Frontend Test Co");
+  // Fiscal years are set up during onboarding, so nothing blocks posting any more.
+  await expect(main.getByRole("listitem").filter({ hasText: "Blocks posting" })).toHaveCount(0);
+  await expect(main.getByText("Closing fiscal years")).toBeVisible();
 
   await page.goto("/settings/members");
   await expectHeading(page, "Members");
@@ -91,4 +92,45 @@ test("a new user with no organization creates one through onboarding and lands o
     role: "owner",
   });
   await expect(page.getByText(organizationName).first()).toBeVisible({ timeout: 30_000 });
+});
+
+test("the owner turns sales orders off and back on, and navigation and the orders list follow", async ({ page }) => {
+  test.setTimeout(120_000);
+  await signIn(page);
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const form = page.getByRole("form", { name: "Organization settings" });
+  const salesOrders = form.getByRole("checkbox", { name: "Sales orders" });
+  const save = form.getByRole("button", { name: "Save organization settings" });
+
+  try {
+    await page.goto("/settings");
+    await expect(salesOrders).toBeChecked();
+    await expect(save).toBeDisabled();
+    await salesOrders.uncheck();
+    await save.click();
+    await expect(page.getByText("Organization settings saved")).toBeVisible();
+
+    // History stays reachable by address; only new orders are refused. The
+    // Sales group is open here, and its Sales Orders entry is gone.
+    await page.goto("/sales/orders");
+    await expectHeading(page, "Sales orders");
+    await expect(nav.getByRole("link", { name: "Invoices", exact: true })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Sales Orders", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "Sales orders are turned off" })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("link", { name: /New sales order/i })).toHaveCount(0);
+
+    await page.goto("/settings");
+    await salesOrders.check();
+    await save.click();
+    await expect(page.getByText("Organization settings saved")).toBeVisible();
+    await page.goto("/sales/orders");
+    await expect(nav.getByRole("link", { name: "Sales Orders", exact: true })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("link", { name: "New sales order" })).toBeVisible();
+  } finally {
+    // Other specs create sales orders as this organization: never leave it off.
+    const restored = await page.request.patch("/api/bff/organizations/current", {
+      data: { sales_orders_enabled: true },
+    });
+    expect(restored.ok()).toBe(true);
+  }
 });

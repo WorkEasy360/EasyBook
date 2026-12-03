@@ -23,6 +23,7 @@ import { formatDate } from "@/lib/datetime";
 import type { Item } from "@/types/api/items";
 import type { Customer, DeliveryChallan, SalesOrder, SalesOrderLine } from "@/types/api/sales";
 import { AuditHistory } from "@/features/shared/audit-history";
+import { moduleEnabled } from "@/lib/modules";
 
 export const metadata: Metadata = { title: "Sales order" };
 
@@ -55,6 +56,7 @@ export default async function SalesOrderDetailPage({ params }: { params: Promise
 
   const order = result.data;
   const canManage = roleHasPermission(role, PERMISSIONS.MANAGE_ORDERS);
+  const challansOn = moduleEnabled(session.organization, "delivery_challans");
   const isDraft = order.status === "draft";
 
   // Challans point at the order through `source_sales_order`, but the list
@@ -125,7 +127,7 @@ export default async function SalesOrderDetailPage({ params }: { params: Promise
                 successTitle="Sales order cancelled"
               />
             ) : null}
-            {DELIVERABLE.has(order.status) && roleHasPermission(role, PERMISSIONS.MANAGE_DELIVERIES) ? (
+            {challansOn && DELIVERABLE.has(order.status) && roleHasPermission(role, PERMISSIONS.MANAGE_DELIVERIES) ? (
               <LinkButton href={`/sales/deliveries/new?order=${order.id}`} variant={order.status === "confirmed" ? "secondary" : "primary"}>
                 Create delivery challan
               </LinkButton>
@@ -234,7 +236,7 @@ export default async function SalesOrderDetailPage({ params }: { params: Promise
               getRowId={(row) => row.id}
               getRowHref={(row) => `/sales/deliveries/${row.id}`}
               emptyTitle="No delivery challans yet"
-              {...(DELIVERABLE.has(order.status) && roleHasPermission(role, PERMISSIONS.MANAGE_DELIVERIES)
+              {...(challansOn && DELIVERABLE.has(order.status) && roleHasPermission(role, PERMISSIONS.MANAGE_DELIVERIES)
                 ? { emptyAction: { label: "Create delivery challan", href: `/sales/deliveries/new?order=${order.id}` } }
                 : {})}
               page={1}

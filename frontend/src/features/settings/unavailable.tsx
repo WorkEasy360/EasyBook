@@ -10,16 +10,10 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
  */
 export const UNAVAILABLE_SETTINGS: Array<{ title: string; detail: string; endpoint: string; critical?: boolean }> = [
   {
-    title: "Fiscal years",
+    title: "Closing fiscal years",
     detail:
-      "No fiscal year can be created or closed from the app. Posting any invoice, bill, payment or journal needs an open fiscal year covering its date, so a new organization cannot post anything until one is created directly in the database.",
-    endpoint: "GET/POST fiscal years with close/reopen (accounts.FiscalYear has no API and no admin page)",
-    critical: true,
-  },
-  {
-    title: "Organization profile editing",
-    detail: "Name, legal name, GSTIN, time zone and fiscal year start are shown read-only; they cannot be changed here yet.",
-    endpoint: "PATCH organizations/{id}/",
+      "Fiscal years are created during setup, but a finished year cannot be closed or reopened from the app, so posting into a past period is not locked.",
+    endpoint: "POST accounting/fiscal-years/{id}/close/ and /reopen/",
   },
   {
     title: "Tax settings",

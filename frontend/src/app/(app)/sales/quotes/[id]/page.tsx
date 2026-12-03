@@ -22,6 +22,7 @@ import type { Item } from "@/types/api/items";
 import type { Warehouse } from "@/types/api/inventory";
 import type { Customer, Invoice, Quote, SalesOrder } from "@/types/api/sales";
 import { AuditHistory } from "@/features/shared/audit-history";
+import { moduleEnabled } from "@/lib/modules";
 
 export const metadata: Metadata = { title: "Quote" };
 
@@ -186,6 +187,7 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
                 quoteNumber={quote.quote_number}
                 issueDate={formatDate(quote.issue_date)}
                 converted={{ sales_order: Boolean(order), invoice: Boolean(invoice) }}
+                salesOrdersEnabled={moduleEnabled(session.organization, "sales_orders")}
                 defaults={{
                   today,
                   dueDate: (termsDays !== null ? addDays(today, termsDays) : null) ?? today,

@@ -21,6 +21,7 @@ import { ApiError, referenceOf } from "@/lib/api/errors";
 import { formatDate, todayInZone } from "@/lib/datetime";
 import type { Account } from "@/types/api/accounting";
 import type { Bill, Vendor } from "@/types/api/purchases";
+import { moduleEnabled } from "@/lib/modules";
 
 export const metadata: Metadata = { title: "Vendor" };
 
@@ -129,7 +130,9 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
               <LinkButton href={`/purchases/vendors/${vendor.id}/edit`}>Edit</LinkButton>
             ) : null}
             {/* An inactive vendor is refused on new documents (vendor_inactive), so the shortcuts are hidden. */}
-            {vendor.is_active && roleHasPermission(role, PERMISSIONS.MANAGE_PURCHASE_ORDERS) ? (
+            {vendor.is_active &&
+            moduleEnabled(session.organization, "purchase_orders") &&
+            roleHasPermission(role, PERMISSIONS.MANAGE_PURCHASE_ORDERS) ? (
               <LinkButton href={`/purchases/orders/new?vendor=${vendor.id}`}>New purchase order</LinkButton>
             ) : null}
             {roleHasPermission(role, PERMISSIONS.RECORD_VENDOR_PAYMENT) ? (

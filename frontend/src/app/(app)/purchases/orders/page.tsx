@@ -16,6 +16,8 @@ import { PERMISSIONS, roleHasPermission } from "@/lib/authz/permissions";
 import { formatDate } from "@/lib/datetime";
 import type { ApiError } from "@/lib/api/errors";
 import type { PurchaseOrder, Vendor } from "@/types/api/purchases";
+import { moduleEnabled } from "@/lib/modules";
+import { ModuleOffNotice } from "@/features/settings/module-off-notice";
 
 export const metadata: Metadata = { title: "Purchase orders" };
 
@@ -34,7 +36,8 @@ export default async function PurchaseOrdersPage({ searchParams }: { searchParam
     );
   }
 
-  const canCreate = roleHasPermission(session.role, PERMISSIONS.MANAGE_PURCHASE_ORDERS);
+  const moduleOn = moduleEnabled(session.organization, "purchase_orders");
+  const canCreate = moduleOn && roleHasPermission(session.role, PERMISSIONS.MANAGE_PURCHASE_ORDERS);
   const query = parseListQuery("/purchases/orders", RESOURCE, params);
   const result = await tryServer(() => serverApi.list<PurchaseOrder>(RESOURCE, { query: query.apiParams }));
 
@@ -87,6 +90,7 @@ export default async function PurchaseOrdersPage({ searchParams }: { searchParam
         }
       />
       <PageBody>
+        {moduleOn ? null : <ModuleOffNotice module="purchase_orders" />}
         <FilterBar
           groups={[
             {

@@ -17,6 +17,8 @@ import { PERMISSIONS, roleHasPermission } from "@/lib/authz/permissions";
 import { formatDate } from "@/lib/datetime";
 import type { ApiError } from "@/lib/api/errors";
 import type { Customer, SalesOrder } from "@/types/api/sales";
+import { moduleEnabled } from "@/lib/modules";
+import { ModuleOffNotice } from "@/features/settings/module-off-notice";
 
 export const metadata: Metadata = { title: "Sales orders" };
 
@@ -35,7 +37,8 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
     );
   }
 
-  const canManage = roleHasPermission(session.role, PERMISSIONS.MANAGE_ORDERS);
+  const moduleOn = moduleEnabled(session.organization, "sales_orders");
+  const canManage = moduleOn && roleHasPermission(session.role, PERMISSIONS.MANAGE_ORDERS);
   const query = parseListQuery("/sales/orders", RESOURCE, params);
   const result = await tryServer(() => serverApi.list<SalesOrder>(RESOURCE, { query: query.apiParams }));
 
@@ -85,6 +88,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
         }
       />
       <PageBody>
+        {moduleOn ? null : <ModuleOffNotice module="sales_orders" />}
         <FilterBar
           groups={[
             {
