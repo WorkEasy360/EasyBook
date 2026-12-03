@@ -1,6 +1,7 @@
 """GET audit/history/: one document's audit trail, read-only and fail-closed."""
 
 import datetime
+import uuid
 from decimal import Decimal
 
 from django.test import TestCase
@@ -106,6 +107,17 @@ class ObjectHistoryAPITests(TestCase):
         response = self._get(org=other_org)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["count"], 0)
+
+    def test_recurring_purchase_schedules_have_history(self):
+        template_id = uuid.uuid4()
+        record(
+            organization_id=self.org.id, actor=self.owner, action=AuditLog.Action.CREATE,
+            object_type="purchases.RecurringExpenseTemplate", object_id=template_id, changes={"name": "Rent"},
+        )
+        self._as(Role.VIEWER)
+        response = self._get(object_type="purchases.RecurringExpenseTemplate", object_id=template_id)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual([entry["changes"] for entry in response.data["results"]], [{"name": "Rent"}])
 
     def test_every_listed_type_is_gated_by_a_real_view_permission(self):
         permissions = {value for name, value in vars(Permission).items() if name.startswith("VIEW_")}

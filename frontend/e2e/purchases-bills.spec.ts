@@ -69,6 +69,12 @@ test("posts a bill, records a part payment, and shows the server's balance due",
   await expect(headerStatus(page)).toContainText("Open");
   await expect(page.getByRole("button", { name: "Post bill" })).toHaveCount(0);
 
+  // The audit trail the server recorded: created as a draft, then posted with its number.
+  const history = page.getByRole("list", { name: "History" });
+  await expect(history.getByText("Created", { exact: true })).toBeVisible();
+  await expect(history.getByText("Posted", { exact: true })).toBeVisible();
+  await expect(history.getByText(`Bill number: ${billNumber}`)).toBeVisible();
+
   // --- part payment -----------------------------------------------------------
   await page.getByRole("link", { name: "Record payment" }).click();
   await page.waitForURL(/\/purchases\/payments\/new\?vendor=.+&bill=/);

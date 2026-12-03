@@ -40,6 +40,7 @@ import type {
   VendorPayment,
   VendorPaymentAllocation,
 } from "@/types/api/purchases";
+import { AuditHistory } from "@/features/shared/audit-history";
 
 export const metadata: Metadata = { title: "Bill" };
 
@@ -424,6 +425,7 @@ export default async function BillDetailPage({
             />
           </Section>
         ) : null}
+        <AuditHistory objectType="purchases.Bill" objectId={id} timeZone={session.timeZone} />
       </PageBody>
     </>
   );

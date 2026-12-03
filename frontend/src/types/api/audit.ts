@@ -38,4 +38,6 @@ export type AuditedObjectType =
   | "purchases.Bill"
   | "purchases.Expense"
   | "purchases.VendorPayment"
-  | "purchases.VendorCredit";
+  | "purchases.VendorCredit"
+  | "purchases.RecurringBillTemplate"
+  | "purchases.RecurringExpenseTemplate";

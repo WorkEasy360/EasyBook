@@ -19,6 +19,7 @@ import { ApiError, referenceOf } from "@/lib/api/errors";
 import { formatDate, formatDateTime } from "@/lib/datetime";
 import type { Account } from "@/types/api/accounting";
 import type { RecurringExpenseTemplate, Vendor } from "@/types/api/purchases";
+import { AuditHistory } from "@/features/shared/audit-history";
 
 export const metadata: Metadata = { title: "Recurring expense" };
 
@@ -180,6 +181,7 @@ export default async function RecurringExpenseDetailPage({ params }: { params: P
           </Link>
           , where they are reviewed and posted.
         </p>
+        <AuditHistory objectType="purchases.RecurringExpenseTemplate" objectId={id} timeZone={session.timeZone} />
       </PageBody>
     </>
   );

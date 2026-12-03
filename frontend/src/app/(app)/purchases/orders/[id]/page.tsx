@@ -34,6 +34,7 @@ import type { Item } from "@/types/api/items";
 import type { Warehouse } from "@/types/api/inventory";
 import type { Bill, GoodsReceipt, PurchaseOrder, PurchaseOrderMatch, Vendor } from "@/types/api/purchases";
 import { moduleEnabled } from "@/lib/modules";
+import { AuditHistory } from "@/features/shared/audit-history";
 
 export const metadata: Metadata = { title: "Purchase order" };
 
@@ -330,6 +331,7 @@ export default async function PurchaseOrderDetailPage({
             />
           </Section>
         ) : null}
+        <AuditHistory objectType="purchases.PurchaseOrder" objectId={id} timeZone={session.timeZone} />
       </PageBody>
     </>
   );

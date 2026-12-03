@@ -22,6 +22,7 @@ import { formatDate, todayInZone } from "@/lib/datetime";
 import type { Account } from "@/types/api/accounting";
 import type { Bill, Vendor } from "@/types/api/purchases";
 import { moduleEnabled } from "@/lib/modules";
+import { AuditHistory } from "@/features/shared/audit-history";
 
 export const metadata: Metadata = { title: "Vendor" };
 
@@ -215,6 +216,7 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
             />
           </Section>
         ) : null}
+        <AuditHistory objectType="purchases.Vendor" objectId={id} timeZone={session.timeZone} />
       </PageBody>
     </>
   );
