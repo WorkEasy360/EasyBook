@@ -33,6 +33,7 @@ from reports.selectors.payables import (
     get_purchases_by_item,
     get_purchases_by_vendor,
     get_vendor_balances,
+    get_vendor_statement,
 )
 from reports.selectors.pnl import get_profit_and_loss
 from reports.selectors.projects import get_project_profitability_report
@@ -362,6 +363,21 @@ class CustomerBalancesView(OrganizationScopedMixin, APIView):
         )
 
 
+def _statement_period(request):
+    """A statement's period: both from_date and to_date, or neither (fiscal year to date)."""
+    today = _organization_today(request.organization)
+    from_date = parse_date(request.query_params.get("from_date"), param_name="from_date")
+    to_date = parse_date(request.query_params.get("to_date"), param_name="to_date")
+    if from_date is None or to_date is None:
+        if from_date is not None or to_date is not None:
+            raise ApplicationError("Give both from_date and to_date, or neither.", code="invalid_period")
+        fiscal_start, fiscal_end = _fiscal_year_bounds(request.organization, today)
+        from_date, to_date = fiscal_start, min(today, fiscal_end)
+    if from_date > to_date:
+        raise ApplicationError("from_date must not be after to_date.", code="invalid_period")
+    return from_date, to_date
+
+
 class CustomerStatementView(OrganizationScopedMixin, APIView):
     """Statement of account for one customer (reports/selectors/receivables.py::get_customer_statement).
     It lists invoices, credit notes and payments, so the caller must be able to read all three; a role
@@ -383,16 +399,7 @@ class CustomerStatementView(OrganizationScopedMixin, APIView):
         customer = Customer.objects.filter(organization=request.organization, id=customer_id).first()
         if customer is None:
             raise Http404
-        today = _organization_today(request.organization)
-        from_date = parse_date(request.query_params.get("from_date"), param_name="from_date")
-        to_date = parse_date(request.query_params.get("to_date"), param_name="to_date")
-        if from_date is None or to_date is None:
-            if from_date is not None or to_date is not None:
-                raise ApplicationError("Give both from_date and to_date, or neither.", code="invalid_period")
-            fiscal_start, fiscal_end = _fiscal_year_bounds(request.organization, today)
-            from_date, to_date = fiscal_start, min(today, fiscal_end)
-        if from_date > to_date:
-            raise ApplicationError("from_date must not be after to_date.", code="invalid_period")
+        from_date, to_date = _statement_period(request)
         statement = get_customer_statement(
             organization=request.organization, customer=customer, from_date=from_date, to_date=to_date
         )
@@ -462,6 +469,37 @@ class APAgeingView(OrganizationScopedMixin, APIView):
     def get(self, request):
         as_of = parse_date(request.query_params.get("as_of_date"), param_name="as_of_date") or datetime.date.today()
         return Response(to_json_safe(get_ap_ageing(organization=request.organization, as_of=as_of)))
+
+
+class VendorStatementView(OrganizationScopedMixin, APIView):
+    """Statement of account with one vendor (reports/selectors/payables.py::get_vendor_statement).
+    It lists bills, vendor credits and payments, so the caller must be able to read all three; a role
+    missing one is refused outright rather than shown a balance with silent gaps."""
+
+    permission_classes = [HasOrgPermission]
+    required_permission = Permission.VIEW_BILLS
+
+    def get(self, request, vendor_id):
+        from django.http import Http404
+        from rest_framework.exceptions import PermissionDenied
+
+        from authz.roles import role_has_permission
+        from purchases.models.vendor import Vendor
+
+        role = request.membership.role
+        needed = (Permission.VIEW_VENDOR_PAYMENTS, Permission.VIEW_VENDOR_CREDITS)
+        if not all(role_has_permission(role, p) for p in needed):
+            raise PermissionDenied()
+        vendor = Vendor.objects.filter(organization=request.organization, id=vendor_id).first()
+        if vendor is None:
+            raise Http404
+        from_date, to_date = _statement_period(request)
+        statement = get_vendor_statement(
+            organization=request.organization, vendor=vendor, from_date=from_date, to_date=to_date
+        )
+        payload = to_json_safe(statement)
+        payload["currency"] = request.organization.default_currency_id
+        return Response(payload)
 
 
 class VendorBalancesView(OrganizationScopedMixin, APIView):

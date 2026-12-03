@@ -8,7 +8,7 @@ import { expectHeading, pickOption, signIn, uniqueSuffix } from "./helpers";
  * A fresh vendor is created through the UI so the payment screen lists only
  * this run's opening balance. The opening balance is recorded from the vendor
  * page, then part-paid from its own page; the assertions are the balances the
- * SERVER reports.
+ * SERVER reports, ending with the vendor statement.
  */
 
 const BASE = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
@@ -115,4 +115,14 @@ test("records a vendor opening balance and a part payment reduces its balance du
   await expect(page.getByRole("main").getByText("₹180.00").filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByText("A payment has been applied to this opening balance")).toBeVisible();
   await expect(page.getByRole("button", { name: "Void" })).toHaveCount(0);
+
+  // --- the vendor statement: carried in 300, paid 120, 180 still owed ---------
+  await page.goto(vendorUrl);
+  await page.getByRole("link", { name: "Statement", exact: true }).click();
+  await page.waitForURL(/\/purchases\/vendors\/[0-9a-f-]{36}\/statement$/);
+  await expectHeading(page, `Statement — ${vendorName}`);
+  const statement = page.getByRole("table");
+  await expect(statement.getByRole("link", { name: number })).toBeVisible();
+  await expect(statement.getByRole("link", { name: /^VPAY-\d+$/ })).toBeVisible();
+  await expect(statement.getByRole("row", { name: /Balance owed/ })).toContainText("₹180.00");
 });
