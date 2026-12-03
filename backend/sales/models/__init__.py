@@ -2,6 +2,7 @@ from sales.models.credit_note import CreditNote, CreditNoteLine, CreditNoteReaso
 from sales.models.customer import Customer
 from sales.models.delivery import DeliveryChallan, DeliveryChallanLine, DeliveryChallanStatus
 from sales.models.invoice import Invoice, InvoiceLine, InvoiceStatus
+from sales.models.opening_balance import CustomerOpeningBalance, OpeningBalanceStatus
 from sales.models.payment import CustomerPayment, PaymentAllocation, PaymentMethod
 from sales.models.quote import Quote, QuoteLine, QuoteStatus
 from sales.models.recurring_invoice import (
@@ -19,6 +20,7 @@ __all__ = [
     "CreditNoteReason",
     "CreditNoteStatus",
     "Customer",
+    "CustomerOpeningBalance",
     "CustomerPayment",
     "CustomerRefund",
     "DeliveryChallan",
@@ -27,6 +29,7 @@ __all__ = [
     "Invoice",
     "InvoiceLine",
     "InvoiceStatus",
+    "OpeningBalanceStatus",
     "PaymentAllocation",
     "PaymentMethod",
     "Quote",

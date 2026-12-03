@@ -23,8 +23,15 @@ import { api } from "@/lib/api/browser";
 import { fieldErrorsOf, formErrorOf, referenceOf } from "@/lib/api/errors";
 import { formatDate, todayInZone } from "@/lib/datetime";
 import { isValidDecimal, money } from "@/lib/money";
-import { allocationProblem, allocationsInput, estimateAllocation } from "./payment-allocation";
-import type { CustomerPayment, CustomerPaymentInput, Invoice, PaymentMethod } from "@/types/api/sales";
+import { appHref } from "@/lib/routes";
+import { allocationProblem, allocationsInput, estimateAllocation, openingBalanceKey } from "./payment-allocation";
+import type {
+  CustomerOpeningBalance,
+  CustomerPayment,
+  CustomerPaymentInput,
+  Invoice,
+  PaymentMethod,
+} from "@/types/api/sales";
 
 /**
  * Record a customer payment and apply it to that customer's open invoices.
@@ -37,7 +44,8 @@ import type { CustomerPayment, CustomerPaymentInput, Invoice, PaymentMethod } fr
  * the stored response rather than recording the payment twice.
  *
  * Only SENT and PARTIALLY_PAID invoices accept an allocation
- * (invoice_not_payable), so only those are listed. Each row's balance due is
+ * (invoice_not_payable), so only those are listed, followed by the customer's
+ * OPEN opening balances with something due (opening_balance_not_payable). Each row's balance due is
  * the server's `amount_due`; the allocated/unapplied split shown beside the
  * form is an estimate, and the backend re-validates over_allocation and
  * allocation_exceeds_payment under a row lock.
@@ -71,6 +79,48 @@ export interface PaymentFormInitial {
 }
 
 const OPEN_STATUSES = ["sent", "partially_paid"] as const;
+
+/** One row of the "apply to" table: an open invoice or an open customer opening balance. */
+interface Receivable {
+  /** Allocation key: the invoice id, or openingBalanceKey(id). */
+  key: string;
+  kind: "invoice" | "opening_balance";
+  number: string;
+  href: string;
+  date: string;
+  dueDate: string;
+  total: string;
+  amountDue: string;
+  currency: string;
+}
+
+function invoiceReceivable(invoice: Invoice): Receivable {
+  return {
+    key: invoice.id,
+    kind: "invoice",
+    number: invoice.invoice_number,
+    href: `/sales/invoices/${invoice.id}`,
+    date: invoice.invoice_date,
+    dueDate: invoice.due_date,
+    total: invoice.total,
+    amountDue: invoice.amount_due,
+    currency: invoice.currency,
+  };
+}
+
+function openingBalanceReceivable(opening: CustomerOpeningBalance): Receivable {
+  return {
+    key: openingBalanceKey(opening.id),
+    kind: "opening_balance",
+    number: opening.number,
+    href: `/sales/opening-balances/${opening.id}`,
+    date: opening.opening_date,
+    dueDate: opening.due_date,
+    total: opening.amount,
+    amountDue: opening.amount_due,
+    currency: opening.currency,
+  };
+}
 
 export function PaymentForm({ initial = {} }: { initial?: PaymentFormInitial }) {
   const router = useRouter();
@@ -122,18 +172,29 @@ export function PaymentForm({ initial = {} }: { initial?: PaymentFormInitial }) 
     { customer: customerId, status: OPEN_STATUSES[1], page_size: 200 },
     { enabled: Boolean(customerId) },
   );
-  const invoicesError = sent.error ?? partial.error;
-  const invoicesLoading = Boolean(customerId) && (sent.isLoading || partial.isLoading);
+  const openings = useList<CustomerOpeningBalance>(
+    "sales/opening-balances",
+    { customer: customerId, status: "open", page_size: 200 },
+    { enabled: Boolean(customerId) },
+  );
+  const invoicesError = sent.error ?? partial.error ?? openings.error;
+  const invoicesLoading = Boolean(customerId) && (sent.isLoading || partial.isLoading || openings.isLoading);
   const openInvoices = [...(sent.data?.results ?? []), ...(partial.data?.results ?? [])].sort((a, b) =>
     a.due_date === b.due_date ? a.invoice_number.localeCompare(b.invoice_number) : a.due_date < b.due_date ? -1 : 1,
   );
-  const truncated = (sent.data?.next ?? null) !== null || (partial.data?.next ?? null) !== null;
+  const receivables: Receivable[] = [
+    // Carried-over balances are the oldest debts, so they come first.
+    ...(openings.data?.results ?? []).filter((opening) => money(opening.amount_due).gt(0)).map(openingBalanceReceivable),
+    ...openInvoices.map(invoiceReceivable),
+  ];
+  const truncated =
+    (sent.data?.next ?? null) !== null || (partial.data?.next ?? null) !== null || (openings.data?.next ?? null) !== null;
 
-  // Allocations to invoices not listed (a prefilled invoice that has since
+  // Allocations to rows not listed (a prefilled invoice that has since
   // been paid, or rows left from another customer) are never sent.
-  const listedIds = new Set(openInvoices.map((invoice) => invoice.id));
+  const listedIds = new Set(receivables.map((row) => row.key));
   const visibleAllocations = Object.fromEntries(
-    Object.entries(allocations ?? {}).filter(([invoiceId]) => listedIds.has(invoiceId)),
+    Object.entries(allocations ?? {}).filter(([key]) => listedIds.has(key)),
   );
   const estimate = estimateAllocation(amount ?? "", visibleAllocations);
   const prefilledMissing =
@@ -164,9 +225,9 @@ export function PaymentForm({ initial = {} }: { initial?: PaymentFormInitial }) 
   function onSubmit(values: Values) {
     setFormError({ message: null, reference: null });
     const rows = Object.fromEntries(Object.entries(values.allocations).filter(([invoiceId]) => listedIds.has(invoiceId)));
-    const problem = openInvoices.find((invoice) => allocationProblem(rows[invoice.id], invoice.amount_due));
+    const problem = receivables.find((row) => allocationProblem(rows[row.key], row.amountDue));
     if (problem) {
-      setFormError({ message: `Check the amount applied to ${problem.invoice_number}.`, reference: null });
+      setFormError({ message: `Check the amount applied to ${problem.number}.`, reference: null });
       return;
     }
     const split = estimateAllocation(values.amount, rows);
@@ -195,8 +256,8 @@ export function PaymentForm({ initial = {} }: { initial?: PaymentFormInitial }) 
     });
   }
 
-  function setAllocation(invoiceId: string, value: string) {
-    setValue("allocations", { ...(allocations ?? {}), [invoiceId]: value }, { shouldDirty: true, shouldValidate: false });
+  function setAllocation(key: string, value: string) {
+    setValue("allocations", { ...(allocations ?? {}), [key]: value }, { shouldDirty: true, shouldValidate: false });
   }
 
   return (
@@ -275,7 +336,7 @@ export function PaymentForm({ initial = {} }: { initial?: PaymentFormInitial }) 
       <Card>
         <CardHeader
           title="Apply to invoices"
-          description="Posted invoices of this customer with a balance still due. Leave an amount blank to skip an invoice."
+          description="Posted invoices and opening balances of this customer with a balance still due. Leave an amount blank to skip one."
         />
         <CardBody className="flex flex-col gap-3">
           {prefilledMissing ? (
@@ -285,29 +346,29 @@ export function PaymentForm({ initial = {} }: { initial?: PaymentFormInitial }) 
           ) : null}
 
           {!customerId ? (
-            <p className="text-sm text-ink-500">Choose a customer to see their open invoices.</p>
+            <p className="text-sm text-ink-500">Choose a customer to see what they owe.</p>
           ) : invoicesError ? (
             <ErrorState
               compact
-              title="Could not load open invoices"
+              title="Could not load what this customer owes"
               message={invoicesError.message}
               reference={referenceOf(invoicesError)}
             />
           ) : invoicesLoading ? (
             <p className="text-sm text-ink-500" role="status">
-              Loading open invoices…
+              Loading open invoices and opening balances…
             </p>
-          ) : openInvoices.length === 0 ? (
+          ) : receivables.length === 0 ? (
             <p className="text-sm text-ink-500">
-              This customer has no open invoices. The whole amount will be held as unapplied credit.
+              This customer has no open invoices or opening balances. The whole amount will be held as unapplied credit.
             </p>
           ) : (
             <div className="overflow-x-auto rounded-lg border border-ink-200 bg-white">
               <table className="w-full min-w-max border-collapse text-sm">
-                <caption className="sr-only">Open invoices to apply this payment to</caption>
+                <caption className="sr-only">Open invoices and opening balances to apply this payment to</caption>
                 <thead>
                   <tr className="border-b border-ink-200 bg-ink-50 text-2xs font-semibold tracking-wide text-ink-600 uppercase">
-                    <th scope="col" className="px-3 py-2 text-left">Invoice</th>
+                    <th scope="col" className="px-3 py-2 text-left">Document</th>
                     <th scope="col" className="hidden px-3 py-2 text-left sm:table-cell">Due</th>
                     <th scope="col" className="hidden px-3 py-2 text-right md:table-cell">Total</th>
                     <th scope="col" className="px-3 py-2 text-right">Balance due</th>
@@ -315,38 +376,41 @@ export function PaymentForm({ initial = {} }: { initial?: PaymentFormInitial }) 
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-ink-100">
-                  {openInvoices.map((invoice) => {
-                    const value = allocations?.[invoice.id] ?? "";
-                    const problem = allocationProblem(value, invoice.amount_due);
+                  {receivables.map((row) => {
+                    const value = allocations?.[row.key] ?? "";
+                    const problem = allocationProblem(value, row.amountDue);
                     return (
-                      <tr key={invoice.id}>
+                      <tr key={row.key}>
                         <td className="px-3 py-2.5 align-top">
-                          <Link href={`/sales/invoices/${invoice.id}`} className="tabular font-medium text-brand-700 hover:underline">
-                            {invoice.invoice_number}
+                          <Link href={appHref(row.href)} className="tabular font-medium text-brand-700 hover:underline">
+                            {row.number}
                           </Link>
-                          <p className="text-xs text-ink-500">{formatDate(invoice.invoice_date)}</p>
+                          <p className="text-xs text-ink-500">
+                            {row.kind === "opening_balance" ? "Opening balance · " : ""}
+                            {formatDate(row.date)}
+                          </p>
                         </td>
-                        <td className="hidden px-3 py-2.5 align-top whitespace-nowrap sm:table-cell">{formatDate(invoice.due_date)}</td>
+                        <td className="hidden px-3 py-2.5 align-top whitespace-nowrap sm:table-cell">{formatDate(row.dueDate)}</td>
                         <td className="numeric hidden px-3 py-2.5 text-right align-top md:table-cell">
-                          <Money value={invoice.total} currency={invoice.currency} />
+                          <Money value={row.total} currency={row.currency} />
                         </td>
                         <td className="numeric px-3 py-2.5 text-right align-top">
-                          <Money value={invoice.amount_due} currency={invoice.currency} strong />
+                          <Money value={row.amountDue} currency={row.currency} strong />
                         </td>
                         <td className="w-48 px-3 py-2 align-top">
-                          <FormField label={`Apply to ${invoice.invoice_number}`} labelHidden error={problem}>
+                          <FormField label={`Apply to ${row.number}`} labelHidden error={problem}>
                             <NumericInput
                               nonNegative
                               value={value}
-                              onValueChange={(next) => setAllocation(invoice.id, next)}
+                              onValueChange={(next) => setAllocation(row.key, next)}
                             />
                           </FormField>
                           <Button
                             variant="link"
                             size="sm"
-                            onClick={() => setAllocation(invoice.id, invoice.amount_due)}
+                            onClick={() => setAllocation(row.key, row.amountDue)}
                           >
-                            Apply full balance<span className="sr-only"> of {invoice.invoice_number}</span>
+                            Apply full balance<span className="sr-only"> of {row.number}</span>
                           </Button>
                         </td>
                       </tr>
@@ -357,7 +421,7 @@ export function PaymentForm({ initial = {} }: { initial?: PaymentFormInitial }) 
             </div>
           )}
           {truncated ? (
-            <p className="text-xs text-ink-500">Showing the first 200 open invoices in each status.</p>
+            <p className="text-xs text-ink-500">Showing the first 200 open invoices in each status and 200 opening balances.</p>
           ) : null}
         </CardBody>
       </Card>
@@ -372,7 +436,7 @@ export function PaymentForm({ initial = {} }: { initial?: PaymentFormInitial }) 
               error={errors.unapplied_credit_account_id?.message ?? null}
               hint={
                 estimate.needsUnappliedAccount
-                  ? "Required: part of this payment is not applied to an invoice. That remainder is credited to this liability account as customer credit."
+                  ? "Required: part of this payment is not applied to an invoice or opening balance. That remainder is credited to this liability account as customer credit."
                   : "Only used when the payment is more than the amounts applied."
               }
             >
@@ -401,7 +465,7 @@ export function PaymentForm({ initial = {} }: { initial?: PaymentFormInitial }) 
                   label: "Amount received",
                   value: isValidDecimal(amount ?? "") ? <Money value={amount} currency={org.currency} /> : <span className="text-ink-400">—</span>,
                 },
-                { label: "Applied to invoices (estimate)", value: <Money value={estimate.allocated} currency={org.currency} /> },
+                { label: "Applied (estimate)", value: <Money value={estimate.allocated} currency={org.currency} /> },
                 {
                   label: "Unapplied credit (estimate)",
                   value:

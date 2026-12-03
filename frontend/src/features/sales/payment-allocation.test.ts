@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allocationProblem, allocationsInput, estimateAllocation } from "./payment-allocation";
+import { allocationProblem, allocationsInput, estimateAllocation, openingBalanceKey } from "./payment-allocation";
 
 /** Mirrors the rules in sales/services/payments.py :: record_payment. */
 
@@ -50,5 +50,12 @@ describe("allocationProblem", () => {
 describe("allocationsInput", () => {
   it("sends only rows with a positive amount", () => {
     expect(allocationsInput({ a: "10", b: "", c: "0" })).toEqual([{ invoice_id: "a", amount: "10" }]);
+  });
+
+  it("sends opening balance rows as opening_balance_id", () => {
+    expect(allocationsInput({ a: "10", [openingBalanceKey("ob-1")]: "25.50" })).toEqual([
+      { invoice_id: "a", amount: "10" },
+      { opening_balance_id: "ob-1", amount: "25.50" },
+    ]);
   });
 });

@@ -13,6 +13,7 @@ import {
   CREDIT_NOTE_STATUS,
   INVOICE_STATUS,
   PAYMENT_METHOD_LABELS,
+  OPENING_BALANCE_STATUS,
   StatusBadge,
 } from "@/components/ui/status-badge";
 import { ErrorState, ForbiddenState } from "@/components/ui/states";
@@ -21,7 +22,7 @@ import { requireSession } from "@/lib/auth/context";
 import { PERMISSIONS, roleHasPermission } from "@/lib/authz/permissions";
 import { ApiError, referenceOf } from "@/lib/api/errors";
 import { formatDate } from "@/lib/datetime";
-import type { Address, CreditNote, Customer, CustomerPayment, Invoice } from "@/types/api/sales";
+import type { Address, CreditNote, Customer, CustomerOpeningBalance, CustomerPayment, Invoice } from "@/types/api/sales";
 import type { CustomerStatement } from "@/types/api/reports";
 import type { Paginated } from "@/lib/api/types";
 
@@ -57,7 +58,8 @@ export default async function CustomerDetailPage({
    * the customer, and awaiting them one after the other would double the time
    * to first byte for no reason (spec §77).
    */
-  const [customerResult, invoicesResult, paymentsResult, creditNotesResult, statementResult] = await Promise.all([
+  const canRecordOpeningBalance = roleHasPermission(session.role, PERMISSIONS.MANAGE_ACCOUNTING);
+  const [customerResult, invoicesResult, paymentsResult, creditNotesResult, statementResult, openingsResult] = await Promise.all([
     tryServer(() => serverApi.get<Customer>(`sales/customers/${id}`)),
     canViewInvoices
       ? tryServer(() =>
@@ -77,6 +79,11 @@ export default async function CustomerDetailPage({
     // No period: the server's default, fiscal year to date. Its closing balance covers every earlier year too.
     canViewStatement
       ? tryServer(() => serverApi.get<CustomerStatement>(`reports/receivables/customer-statement/${id}`))
+      : forbidden,
+    canViewInvoices
+      ? tryServer(() =>
+          serverApi.list<CustomerOpeningBalance>("sales/opening-balances", { query: { customer: id, page_size: 5 } }),
+        )
       : forbidden,
   ]);
 
@@ -98,6 +105,26 @@ export default async function CustomerDetailPage({
   const payments: Paginated<CustomerPayment> | undefined = paymentsResult.ok ? paymentsResult.data : undefined;
   const creditNotes: Paginated<CreditNote> | undefined = creditNotesResult.ok ? creditNotesResult.data : undefined;
   const statement: CustomerStatement | undefined = statementResult.ok ? statementResult.data : undefined;
+  const openings: Paginated<CustomerOpeningBalance> | undefined = openingsResult.ok ? openingsResult.data : undefined;
+  // Shown when there is something to show, or when this member can add one.
+  const showOpenings = canViewInvoices && (canRecordOpeningBalance || !openingsResult.ok || (openings?.count ?? 0) > 0);
+
+  const openingColumns: Column<CustomerOpeningBalance>[] = [
+    { key: "number", header: "Number", cell: (row) => <span className="tabular">{row.number}</span> },
+    { key: "opening_date", header: "Opening date", cell: (row) => formatDate(row.opening_date) },
+    {
+      key: "status",
+      header: "Status",
+      hideBelow: "sm",
+      cell: (row) => <StatusBadge status={row.status} map={OPENING_BALANCE_STATUS} size="sm" />,
+    },
+    {
+      key: "amount_due",
+      header: "Balance due",
+      numeric: true,
+      cell: (row) => <Money value={row.amount_due} currency={row.currency} strong />,
+    },
+  ];
 
   const paymentColumns: Column<CustomerPayment>[] = [
     {
@@ -232,7 +259,7 @@ export default async function CustomerDetailPage({
             <StatCard
               label="Balance"
               value={<Money value={statement.closing_balance} currency={customer.currency} strong />}
-              hint="Invoices less payments and credit notes, as of today"
+              hint="Opening balances and invoices less payments and credit notes, as of today"
               tone={statement.closing_balance.startsWith("-") ? "positive" : "default"}
             />
             <StatCard
@@ -325,6 +352,34 @@ export default async function CustomerDetailPage({
               page={1}
               pageSize={10}
               buildPageHref={() => `/sales/invoices?customer=${customer.id}`}
+            />
+          </Section>
+        ) : null}
+
+        {showOpenings ? (
+          <Section
+            title="Opening balances"
+            description="What this customer owed before you started using these books."
+            actions={
+              canRecordOpeningBalance ? (
+                <LinkButton href={`/sales/opening-balances/new?customer=${customer.id}`} size="sm">
+                  Add opening balance
+                </LinkButton>
+              ) : null
+            }
+          >
+            <DataTable
+              caption={`Opening balances for ${customer.display_name}`}
+              columns={openingColumns}
+              data={openings}
+              error={openingsResult.ok ? null : (openingsResult.error as ApiError)}
+              getRowId={(row) => row.id}
+              getRowHref={(row) => `/sales/opening-balances/${row.id}`}
+              emptyTitle="No opening balance"
+              emptyDescription="Add one if this customer owed you money when you started using these books."
+              page={1}
+              pageSize={5}
+              buildPageHref={() => `/sales/opening-balances?customer=${customer.id}`}
             />
           </Section>
         ) : null}

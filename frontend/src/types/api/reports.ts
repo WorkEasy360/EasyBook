@@ -235,9 +235,16 @@ export const JOURNAL_SOURCE_TYPES = [
 
 // --- Receivables / payables -----------------------------------------------------------
 
-/** reports/selectors/receivables.py :: _invoice_row */
+/**
+ * reports/selectors/receivables.py :: _invoice_row / _opening_balance_row.
+ * AR ageing also lists customer opening balances (document_type
+ * "opening_balance", invoice_id null, invoice_number = its OB- number); the
+ * outstanding/overdue invoice reports list invoices only.
+ */
 export interface InvoiceReportRow {
-  invoice_id: UUID;
+  document_type: "invoice" | "opening_balance";
+  document_id: UUID;
+  invoice_id: UUID | null;
   invoice_number: string;
   customer_id: UUID;
   customer_name: string;
@@ -306,7 +313,7 @@ export interface CustomerBalanceRow {
  * credits are issued credit notes and payments; draft/void documents never
  * appear. `balance` on each entry is the running balance after it.
  */
-export type CustomerStatementEntryKind = "invoice" | "credit_note" | "payment" | "refund";
+export type CustomerStatementEntryKind = "opening_balance" | "invoice" | "credit_note" | "payment" | "refund";
 
 export interface CustomerStatementEntry {
   date: DateString;
@@ -334,7 +341,13 @@ export interface CustomerStatement {
   period: { from_date: DateString; to_date: DateString };
   opening_balance: DecimalString;
   entries: CustomerStatementEntry[];
-  totals: { invoiced: DecimalString; credited: DecimalString; received: DecimalString; refunded: DecimalString };
+  totals: {
+    opening_balances: DecimalString;
+    invoiced: DecimalString;
+    credited: DecimalString;
+    received: DecimalString;
+    refunded: DecimalString;
+  };
   closing_balance: DecimalString;
   currency: string | null;
 }

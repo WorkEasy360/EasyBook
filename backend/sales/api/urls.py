@@ -7,6 +7,9 @@ from sales.api.views import (
     CreditNoteVoidView,
     CustomerDetailView,
     CustomerListCreateView,
+    CustomerOpeningBalanceDetailView,
+    CustomerOpeningBalanceListCreateView,
+    CustomerOpeningBalanceVoidView,
     CustomerPaymentDetailView,
     CustomerPaymentListCreateView,
     CustomerRefundDetailView,
@@ -64,6 +67,18 @@ urlpatterns = [
     path("sales/payments/<uuid:pk>/", CustomerPaymentDetailView.as_view(), name="sales-payment-detail"),
     path("sales/refunds/", CustomerRefundListCreateView.as_view(), name="sales-refund-list-create"),
     path("sales/refunds/<uuid:pk>/", CustomerRefundDetailView.as_view(), name="sales-refund-detail"),
+    path(
+        "sales/opening-balances/", CustomerOpeningBalanceListCreateView.as_view(),
+        name="sales-opening-balance-list-create",
+    ),
+    path(
+        "sales/opening-balances/<uuid:pk>/", CustomerOpeningBalanceDetailView.as_view(),
+        name="sales-opening-balance-detail",
+    ),
+    path(
+        "sales/opening-balances/<uuid:pk>/void/", CustomerOpeningBalanceVoidView.as_view(),
+        name="sales-opening-balance-void",
+    ),
     path("sales/credit-notes/", CreditNoteListCreateView.as_view(), name="sales-credit-note-list-create"),
     path("sales/credit-notes/<uuid:pk>/", CreditNoteDetailView.as_view(), name="sales-credit-note-detail"),
     path("sales/credit-notes/<uuid:pk>/issue/", CreditNoteIssueView.as_view(), name="sales-credit-note-issue"),

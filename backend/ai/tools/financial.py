@@ -288,7 +288,10 @@ def _overdue_invoices(ctx, args):
                  **{f"ageing_bucket_{k}": v for k, v in result["totals"].items()}},
         data={"invoices": [
             {"invoice_number": row["invoice_number"], "customer_name": row["customer_name"], "due_date": row["due_date"],
-             "days_overdue": row["days_overdue"], "amount_due": row["amount_due"], "invoice_id": str(row["invoice_id"])}
+             "days_overdue": row["days_overdue"], "amount_due": row["amount_due"],
+             # AR ageing also carries customer opening balances (no invoice id): say which it is.
+             "document_type": row["document_type"], "document_id": str(row["document_id"]),
+             "invoice_id": str(row["invoice_id"]) if row["invoice_id"] else None}
             for row in rows[:limit]
         ]},
         truncated=len(rows) > limit,
