@@ -253,8 +253,9 @@ change; profile/password edit; email
 verification and password reset (sign-up accepts any address unverified;
 `/forgot-password` is public in proxy.ts but has no page or API); number
 sequences; tax settings; organization default accounts (invoices need an
-explicit receivable account, items need their own accounts); seeding of units
-and chart of accounts for a new organization; documents-by-entity listing
+explicit receivable account, items need their own accounts); seeding of units for a new organization (the chart
+of accounts is offered as an opt-in standard chart on an empty
+`/accounting/accounts`); documents-by-entity listing
 (no attachments panel); document review GET; folder/tag APIs; a flag in
 `ai/ask` saying the provider is fake; automation catalog field/operator
 metadata (mirrored in features/automation/contract.ts); preserving a webhook

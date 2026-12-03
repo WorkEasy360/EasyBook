@@ -4,6 +4,7 @@ from accounting.api.views import (
     AccountDetailView,
     AccountLedgerView,
     AccountListCreateView,
+    DefaultChartOfAccountsView,
     FiscalYearCloseView,
     FiscalYearListCreateView,
     FiscalYearReopenView,
@@ -17,6 +18,10 @@ from accounting.api.views import (
 
 urlpatterns = [
     path("accounting/accounts/", AccountListCreateView.as_view(), name="accounting-account-list-create"),
+    path(
+        "accounting/accounts/default-chart/", DefaultChartOfAccountsView.as_view(),
+        name="accounting-account-default-chart",
+    ),
     path("accounting/accounts/<uuid:pk>/", AccountDetailView.as_view(), name="accounting-account-detail"),
     path("accounting/accounts/<uuid:pk>/ledger/", AccountLedgerView.as_view(), name="accounting-account-ledger"),
     path("accounting/journals/", JournalEntryListCreateView.as_view(), name="accounting-journal-list-create"),

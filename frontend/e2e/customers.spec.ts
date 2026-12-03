@@ -7,6 +7,8 @@ import { signIn } from "./helpers";
  */
 
 test("creates a customer, reads it back, and edits it", async ({ page }) => {
+  // Long journey (create, statement, list, edit, history): the 30 s default is too tight on `next dev`.
+  test.setTimeout(90_000);
   await signIn(page);
 
   const unique = Date.now().toString().slice(-8);
