@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { expectHeading, uniqueSuffix } from "./helpers";
 
@@ -12,7 +13,7 @@ test("a new organization adds the standard chart of accounts", async ({ page, pl
   test.setTimeout(120_000);
   const suffix = uniqueSuffix();
   const email = `automation-chart-${suffix}@easybook.local`;
-  const password = `Chart-${suffix}-pass`;
+  const password = `Chart-${randomUUID()}`;
 
   const backend = await playwright.request.newContext();
   const registered = await backend.post(`${API_BASE_URL}/auth/register/`, {
