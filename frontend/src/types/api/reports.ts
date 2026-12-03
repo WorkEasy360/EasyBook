@@ -300,6 +300,45 @@ export interface CustomerBalanceRow {
   balance: DecimalString;
 }
 
+/**
+ * GET /reports/receivables/customer-statement/{customer_id}/ — from_date and
+ * to_date together, or neither (fiscal year to date). Debits are invoices,
+ * credits are issued credit notes and payments; draft/void documents never
+ * appear. `balance` on each entry is the running balance after it.
+ */
+export type CustomerStatementEntryKind = "invoice" | "credit_note" | "payment";
+
+export interface CustomerStatementEntry {
+  date: DateString;
+  kind: CustomerStatementEntryKind;
+  document_id: UUID;
+  number: string;
+  reference: string;
+  due_date: DateString | null;
+  debit: DecimalString;
+  credit: DecimalString;
+  balance: DecimalString;
+}
+
+export interface CustomerStatement {
+  customer: {
+    id: UUID;
+    customer_code: string;
+    display_name: string;
+    legal_name: string;
+    email: string;
+    phone: string;
+    gstin: string;
+    billing_address: Record<string, string> | null;
+  };
+  period: { from_date: DateString; to_date: DateString };
+  opening_balance: DecimalString;
+  entries: CustomerStatementEntry[];
+  totals: { invoiced: DecimalString; credited: DecimalString; received: DecimalString };
+  closing_balance: DecimalString;
+  currency: string | null;
+}
+
 /** GET /reports/payables/vendor-balances/ — no params, no totals. */
 export interface VendorBalanceRow {
   vendor_id: UUID;

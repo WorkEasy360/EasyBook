@@ -25,6 +25,11 @@ REQUIRED CONFIGURATION FOR FULL REPORT FIDELITY
 - Cash Flow: at least one `banking.BankAccount` with `kind=bank`.
 - Balance Sheet current/fixed split, P&L COGS/other-income/other-expense split: set `Account.account_subtype` to one of `fixed_asset`, `other_asset`, `long_term_liability`, `cogs`/`cost_of_goods_sold`, `other_income`, `other_expense` (case-insensitive). Unset defaults to the safe bucket (current asset/liability, operating income/expense) — reports never fail or drop an account for missing configuration, they just cannot subdivide it further.
 
+CUSTOMER STATEMENT (`selectors/receivables.py::get_customer_statement`, `GET reports/receivables/customer-statement/<customer_id>/`)
+- Debits = invoice totals (`invoice_date`); credits = ISSUED credit note totals (`credit_note_date`) and payment amounts (`payment_date`). Draft/void invoices and credit notes never appear (documents in their state today, not as of a past date). Opening = everything before `from_date`; closing = opening + period debits − credits; each entry carries the running balance.
+- Reconciles to AR: closing (all documents up to `to_date`) == `get_customer_balances` balance − unapplied credit (payment overpayments + credit-note excess). Asserted in `tests/test_customer_statement.py`.
+- Gated by VIEW_INVOICES and, inside the view, VIEW_PAYMENTS + VIEW_CREDIT_NOTES (refused rather than shown with gaps). Period: both dates or neither (fiscal year to date). Unknown or other-tenant customer → 404.
+
 DASHBOARDS (`selectors/dashboard.py`, `GET reports/dashboard/{summary,sales,purchases}/`)
 - Composition only: every figure is the figure of the report its card opens (P&L operating income/expense, AR/AP ageing totals, sales-by-customer, GSTR-3B, bank book balances). `tests/test_dashboard.py` asserts each reconciliation — change a report, and the dashboard follows or that test fails.
 - Gated by VIEW_REPORTS / VIEW_INVOICES / VIEW_BILLS; panels whose source the member cannot read come back `null` (never zeros). Period: `from_date`+`to_date` together or neither (fiscal year), at most 3 years; balances are `as_of` min(today, to_date).
