@@ -8,6 +8,7 @@ import { LinkButton } from "@/components/ui/link-button";
 import { ACCOUNT_TYPE_LABELS, labelOptions } from "@/components/ui/status-badge";
 import { ForbiddenState } from "@/components/ui/states";
 import { AccountDialogButton } from "@/features/accounting/account-dialog";
+import { DefaultChartButton } from "@/features/accounting/default-chart";
 import { serverApi, tryServer } from "@/lib/api/server";
 import { indexList } from "@/lib/api/lookups";
 import { capabilitiesFor } from "@/lib/api/capabilities";
@@ -134,6 +135,10 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
     });
   }
 
+  // The standard chart is offered only to a chart that is genuinely empty (no
+  // filter hiding accounts); the backend refuses any other (chart_not_empty).
+  const chartIsEmpty = result.ok && result.data.count === 0 && query.activeFilterCount === 0;
+
   return (
     <>
       <PageHeader
@@ -147,6 +152,17 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
         }
       />
       <PageBody>
+        {canManage && chartIsEmpty ? (
+          <section
+            aria-label="Start your chart of accounts"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-brand-100 bg-brand-50 px-4 py-3"
+          >
+            <p className="text-sm text-ink-800">
+              Start from the standard chart of accounts, or add your own accounts one by one.
+            </p>
+            <DefaultChartButton />
+          </section>
+        ) : null}
         <FilterBar
           groups={[
             {

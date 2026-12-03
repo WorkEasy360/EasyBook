@@ -1,8 +1,9 @@
 """Explicit, opt-in account classification for P&L/Balance Sheet/Cash Flow
 grouping beyond the base `Account.account_type`.
 
-`accounting.Account.account_subtype` is a free-text field with no seeded
-chart of accounts and no enforced vocabulary (accounting/models/account.py).
+`accounting.Account.account_subtype` is a free-text field with no enforced
+vocabulary (accounting/models/account.py); the opt-in standard chart
+(accounting/services/default_chart.py) uses only the labels below.
 Root CLAUDE.md forbids inferring classifications from account NAMES, so this
 module never inspects `Account.name` — it reads `account_subtype` against a
 small documented vocabulary and nothing else. An account whose subtype is

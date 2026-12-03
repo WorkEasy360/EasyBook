@@ -18,6 +18,7 @@ from accounting.api.serializers import (
 from accounting.models.account import Account
 from accounting.models.journal import JournalEntry, JournalStatus
 from accounting.selectors import get_account_running_ledger, get_trial_balance
+from accounting.services.default_chart import apply_default_chart_of_accounts
 from accounting.services.fiscal import (
     close_fiscal_year,
     create_fiscal_year,
@@ -49,6 +50,18 @@ class AccountListCreateView(OrganizationScopedMixin, generics.ListCreateAPIView)
         if is_active is not None:
             qs = qs.filter(is_active=is_active.lower() == "true")
         return qs
+
+
+class DefaultChartOfAccountsView(OrganizationScopedMixin, APIView):
+    """POST applies the standard chart of accounts to an organization whose chart is empty
+    (services/default_chart.py); 409 ``chart_not_empty`` otherwise."""
+
+    permission_classes = [HasOrgPermission]
+    required_permission = Permission.MANAGE_ACCOUNTING
+
+    def post(self, request):
+        accounts = apply_default_chart_of_accounts(organization=request.organization, actor=request.user)
+        return Response(AccountSerializer(accounts, many=True).data, status=201)
 
 
 class AccountDetailView(OrganizationScopedMixin, generics.RetrieveUpdateAPIView):
