@@ -23,6 +23,7 @@ import type { Account } from "@/types/api/accounting";
 import type { Item } from "@/types/api/items";
 import type { Warehouse } from "@/types/api/inventory";
 import type { Bill, Vendor, VendorCredit, VendorCreditLine } from "@/types/api/purchases";
+import { AuditHistory } from "@/features/shared/audit-history";
 
 export const metadata: Metadata = { title: "Vendor credit" };
 
@@ -292,6 +293,7 @@ export default async function VendorCreditDetailPage({ params }: { params: Promi
             />
           </div>
         </div>
+        <AuditHistory objectType="purchases.VendorCredit" objectId={id} timeZone={session.timeZone} />
       </PageBody>
     </>
   );

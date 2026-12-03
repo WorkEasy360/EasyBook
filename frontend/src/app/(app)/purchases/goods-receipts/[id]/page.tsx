@@ -24,6 +24,7 @@ import { formatDate, formatDateTime } from "@/lib/datetime";
 import type { Item } from "@/types/api/items";
 import type { Warehouse } from "@/types/api/inventory";
 import type { Bill, GoodsReceipt, GoodsReceiptLine, PurchaseOrder, Vendor } from "@/types/api/purchases";
+import { AuditHistory } from "@/features/shared/audit-history";
 
 export const metadata: Metadata = { title: "Goods receipt" };
 
@@ -275,6 +276,7 @@ export default async function GoodsReceiptDetailPage({ params }: { params: Promi
             />
           </Section>
         ) : null}
+        <AuditHistory objectType="purchases.GoodsReceipt" objectId={id} timeZone={session.timeZone} />
       </PageBody>
     </>
   );

@@ -23,6 +23,7 @@ import type { Account } from "@/types/api/accounting";
 import type { Project } from "@/types/api/projects";
 import type { Customer } from "@/types/api/sales";
 import type { Expense, Vendor } from "@/types/api/purchases";
+import { AuditHistory } from "@/features/shared/audit-history";
 
 export const metadata: Metadata = { title: "Expense" };
 
@@ -238,6 +239,7 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
             </CardBody>
           </Card>
         </div>
+        <AuditHistory objectType="purchases.Expense" objectId={id} timeZone={session.timeZone} />
       </PageBody>
     </>
   );

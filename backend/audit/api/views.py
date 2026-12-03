@@ -30,6 +30,10 @@ HISTORY_VIEW_PERMISSIONS: dict[str, str] = {
     "purchases.Expense": Permission.VIEW_EXPENSES,
     "purchases.VendorPayment": Permission.VIEW_VENDOR_PAYMENTS,
     "purchases.VendorCredit": Permission.VIEW_VENDOR_CREDITS,
+    # Both recurring schedules are read under the recurring-bills permission
+    # (purchases/api/views.py); there is no separate recurring-expenses one.
+    "purchases.RecurringBillTemplate": Permission.VIEW_RECURRING_BILLS,
+    "purchases.RecurringExpenseTemplate": Permission.VIEW_RECURRING_BILLS,
 }
 
 

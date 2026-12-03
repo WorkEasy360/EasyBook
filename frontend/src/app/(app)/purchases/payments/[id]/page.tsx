@@ -21,6 +21,7 @@ import { ApiError, referenceOf } from "@/lib/api/errors";
 import { formatDate, formatDateTime } from "@/lib/datetime";
 import type { Account } from "@/types/api/accounting";
 import type { Bill, Vendor, VendorPayment, VendorPaymentAllocation } from "@/types/api/purchases";
+import { AuditHistory } from "@/features/shared/audit-history";
 
 export const metadata: Metadata = { title: "Vendor payment" };
 
@@ -194,6 +195,7 @@ export default async function VendorPaymentDetailPage({ params }: { params: Prom
             buildPageHref={() => selfHref}
           />
         </Section>
+        <AuditHistory objectType="purchases.VendorPayment" objectId={id} timeZone={session.timeZone} />
       </PageBody>
     </>
   );

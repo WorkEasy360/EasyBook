@@ -22,6 +22,7 @@ import { formatDate, formatDateTime } from "@/lib/datetime";
 import type { Account } from "@/types/api/accounting";
 import type { Item } from "@/types/api/items";
 import type { RecurringBillTemplate, RecurringBillTemplateLine, Vendor } from "@/types/api/purchases";
+import { AuditHistory } from "@/features/shared/audit-history";
 
 export const metadata: Metadata = { title: "Recurring bill" };
 
@@ -227,6 +228,7 @@ export default async function RecurringBillDetailPage({ params }: { params: Prom
             buildPageHref={() => selfHref}
           />
         </Section>
+        <AuditHistory objectType="purchases.RecurringBillTemplate" objectId={id} timeZone={session.timeZone} />
       </PageBody>
     </>
   );
