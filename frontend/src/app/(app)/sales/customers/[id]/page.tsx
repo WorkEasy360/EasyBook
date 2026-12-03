@@ -25,6 +25,7 @@ import { formatDate } from "@/lib/datetime";
 import type { Address, CreditNote, Customer, CustomerOpeningBalance, CustomerPayment, Invoice } from "@/types/api/sales";
 import type { CustomerStatement } from "@/types/api/reports";
 import type { Paginated } from "@/lib/api/types";
+import { AuditHistory } from "@/features/shared/audit-history";
 
 export const metadata: Metadata = { title: "Customer" };
 
@@ -442,6 +443,7 @@ export default async function CustomerDetailPage({
             ) : null}
           </div>
         ) : null}
+        <AuditHistory objectType="sales.Customer" objectId={id} timeZone={session.timeZone} />
       </PageBody>
     </>
   );

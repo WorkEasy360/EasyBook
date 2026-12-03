@@ -48,4 +48,11 @@ test("creates a draft invoice, posts it, and shows the engine's figures", async 
   await expect(page.getByRole("main").getByText("Sent", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Balance due").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Post invoice" })).toHaveCount(0);
+
+  // The audit trail the server recorded: created as a draft, then posted with its number.
+  const number = (await page.getByRole("heading", { level: 1 }).textContent())?.trim() ?? "";
+  const history = page.getByRole("list", { name: "History" });
+  await expect(history.getByText("Created", { exact: true })).toBeVisible();
+  await expect(history.getByText("Posted", { exact: true })).toBeVisible();
+  await expect(history.getByText(`Invoice number: ${number}`)).toBeVisible();
 });

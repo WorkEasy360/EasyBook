@@ -19,6 +19,7 @@ import { ApiError, referenceOf } from "@/lib/api/errors";
 import { formatDate, formatDateTime } from "@/lib/datetime";
 import type { Account } from "@/types/api/accounting";
 import type { CreditNote, Customer, CustomerPayment, CustomerRefund } from "@/types/api/sales";
+import { AuditHistory } from "@/features/shared/audit-history";
 
 export const metadata: Metadata = { title: "Refund" };
 
@@ -135,6 +136,7 @@ export default async function RefundDetailPage({ params }: { params: Promise<{ i
         </div>
 
         <p className="text-xs text-ink-500">A recorded refund cannot be edited or deleted.</p>
+        <AuditHistory objectType="sales.CustomerRefund" objectId={id} timeZone={session.timeZone} />
       </PageBody>
     </>
   );

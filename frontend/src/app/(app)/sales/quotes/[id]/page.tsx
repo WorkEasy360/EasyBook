@@ -21,6 +21,7 @@ import { addDays, formatDate, todayInZone } from "@/lib/datetime";
 import type { Item } from "@/types/api/items";
 import type { Warehouse } from "@/types/api/inventory";
 import type { Customer, Invoice, Quote, SalesOrder } from "@/types/api/sales";
+import { AuditHistory } from "@/features/shared/audit-history";
 
 export const metadata: Metadata = { title: "Quote" };
 
@@ -285,6 +286,7 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
             <DocumentTotalsCard totals={quote} currency={quote.currency} footnote="Calculated by the accounting engine when the quote was saved." />
           </div>
         </div>
+        <AuditHistory objectType="sales.Quote" objectId={id} timeZone={session.timeZone} />
       </PageBody>
     </>
   );

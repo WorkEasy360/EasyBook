@@ -233,8 +233,10 @@ Fiscal years: RESOLVED. `POST accounting/fiscal-years/` creates one
 onboarding step: `requireSession()` redirects to `/onboarding/fiscal-year`
 while the active organization has no fiscal year covering today.
 
-Also missing: tax/compliance/audit REST APIs (tax rates, e-Invoice, e-Way
-Bill, audit trail — `blocked` in navigation.ts, test-enforced); organization
+Also missing: tax/compliance REST APIs (tax rates, e-Invoice, e-Way Bill) and
+an organization-wide audit log (`blocked` in navigation.ts, test-enforced —
+per-document history exists: `features/shared/audit-history.tsx` over
+`audit/history/`, on every sales detail page); organization
 profile edit; member invite/role change; profile/password edit; email
 verification and password reset (sign-up accepts any address unverified;
 `/forgot-password` is public in proxy.ts but has no page or API); number

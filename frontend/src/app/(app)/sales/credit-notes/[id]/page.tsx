@@ -24,6 +24,7 @@ import type { Account } from "@/types/api/accounting";
 import type { Item } from "@/types/api/items";
 import type { Warehouse } from "@/types/api/inventory";
 import type { CreditNote, CreditNoteLine, Customer, CustomerRefund, Invoice } from "@/types/api/sales";
+import { AuditHistory } from "@/features/shared/audit-history";
 
 export const metadata: Metadata = { title: "Credit note" };
 
@@ -312,6 +313,7 @@ export default async function CreditNoteDetailPage({ params }: { params: Promise
             listHref={`/sales/refunds?customer=${note.customer}`}
           />
         ) : null}
+        <AuditHistory objectType="sales.CreditNote" objectId={id} timeZone={session.timeZone} />
       </PageBody>
     </>
   );

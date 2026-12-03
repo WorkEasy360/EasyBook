@@ -22,6 +22,7 @@ import { ApiError, referenceOf } from "@/lib/api/errors";
 import { formatDate } from "@/lib/datetime";
 import type { Item } from "@/types/api/items";
 import type { Customer, DeliveryChallan, SalesOrder, SalesOrderLine } from "@/types/api/sales";
+import { AuditHistory } from "@/features/shared/audit-history";
 
 export const metadata: Metadata = { title: "Sales order" };
 
@@ -242,6 +243,7 @@ export default async function SalesOrderDetailPage({ params }: { params: Promise
             />
           </Section>
         ) : null}
+        <AuditHistory objectType="sales.SalesOrder" objectId={id} timeZone={session.timeZone} />
       </PageBody>
     </>
   );

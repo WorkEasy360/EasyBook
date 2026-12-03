@@ -22,6 +22,7 @@ import { formatDate, formatDateTime } from "@/lib/datetime";
 import type { Item } from "@/types/api/items";
 import type { Warehouse } from "@/types/api/inventory";
 import type { Customer, DeliveryChallan, DeliveryChallanLine, Invoice, SalesOrder } from "@/types/api/sales";
+import { AuditHistory } from "@/features/shared/audit-history";
 
 export const metadata: Metadata = { title: "Delivery challan" };
 
@@ -281,6 +282,7 @@ export default async function DeliveryDetailPage({ params }: { params: Promise<{
             />
           </Section>
         ) : null}
+        <AuditHistory objectType="sales.DeliveryChallan" objectId={id} timeZone={session.timeZone} />
       </PageBody>
     </>
   );
