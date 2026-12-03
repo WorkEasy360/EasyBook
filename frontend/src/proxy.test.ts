@@ -331,7 +331,8 @@ describe("proxy: someone opens EasyBook directly (SSO-only, integration guide §
       ]) {
         expect(matcher.test(path), path).toBe(false);
       }
-      for (const path of ["/", "/dashboard", "/sales/invoices", "/login"]) {
+      // The dots are literal: a look-alike path is an ordinary page and goes through the proxy.
+      for (const path of ["/", "/dashboard", "/sales/invoices", "/login", "/xwell-known/workeasy360-sso", "/reports/logosvg"]) {
         expect(matcher.test(path), path).toBe(true);
       }
     });
