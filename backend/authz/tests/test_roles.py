@@ -61,6 +61,15 @@ class RolePermissionMatrixTests(SimpleTestCase):
         self.assertFalse(role_has_permission(Role.STAFF, Permission.RECORD_VENDOR_PAYMENT))
         self.assertTrue(role_has_permission(Role.ACCOUNTANT, Permission.RECORD_VENDOR_PAYMENT))
 
+    def test_only_accountant_and_above_may_refund_a_customer(self):
+        """A refund sends money out of the organization, so it sits on the
+        Accountant side of the RECORD_VENDOR_PAYMENT line even though it is a
+        sales act: Staff may receive a customer's money but not pay it back."""
+        for role in (Role.OWNER, Role.ADMIN, Role.ACCOUNTANT):
+            self.assertTrue(role_has_permission(role, Permission.REFUND_CUSTOMER_CREDIT), role)
+        for role in (Role.STAFF, Role.VIEWER):
+            self.assertFalse(role_has_permission(role, Permission.REFUND_CUSTOMER_CREDIT), role)
+
     def test_staff_retains_every_other_purchase_permission(self):
         for permission in [
             Permission.MANAGE_VENDORS,

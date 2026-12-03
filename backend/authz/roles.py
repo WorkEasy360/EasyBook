@@ -45,6 +45,7 @@ class Permission:
     VOID_INVOICE = "sales.void_invoice"
     VIEW_PAYMENTS = "sales.view_payments"
     RECORD_PAYMENT = "sales.record_payment"
+    REFUND_CUSTOMER_CREDIT = "sales.refund_customer_credit"
     VIEW_CREDIT_NOTES = "sales.view_credit_notes"
     ISSUE_CREDIT_NOTE = "sales.issue_credit_note"
     VIEW_RECURRING_INVOICES = "sales.view_recurring_invoices"
@@ -148,6 +149,7 @@ _ALL_PERMISSIONS = {
     Permission.VOID_INVOICE,
     Permission.VIEW_PAYMENTS,
     Permission.RECORD_PAYMENT,
+    Permission.REFUND_CUSTOMER_CREDIT,
     Permission.VIEW_CREDIT_NOTES,
     Permission.ISSUE_CREDIT_NOTE,
     Permission.VIEW_RECURRING_INVOICES,
@@ -237,6 +239,7 @@ ROLE_PERMISSIONS = {
         Permission.VOID_INVOICE,
         Permission.VIEW_PAYMENTS,
         Permission.RECORD_PAYMENT,
+        Permission.REFUND_CUSTOMER_CREDIT,
         Permission.VIEW_CREDIT_NOTES,
         Permission.ISSUE_CREDIT_NOTE,
         Permission.VIEW_RECURRING_INVOICES,
@@ -338,6 +341,8 @@ ROLE_PERMISSIONS = {
         Permission.VOID_INVOICE,
         Permission.VIEW_PAYMENTS,
         Permission.RECORD_PAYMENT,
+        # NOT REFUND_CUSTOMER_CREDIT: a refund sends money OUT to a customer — the same line as
+        # RECORD_VENDOR_PAYMENT below, whatever the money's origin.
         Permission.VIEW_CREDIT_NOTES,
         Permission.ISSUE_CREDIT_NOTE,
         Permission.VIEW_RECURRING_INVOICES,

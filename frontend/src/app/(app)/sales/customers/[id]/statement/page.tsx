@@ -16,7 +16,7 @@ import { formatDate, todayInZone } from "@/lib/datetime";
 import type { RawSearchParams } from "@/lib/list-query";
 import { isReversedRange, rangePresets, reportTimestamp, resolveReportRange } from "@/features/reports/period";
 import { EngineNote, PeriodCaption, RangeControls, ReversedRangeNotice } from "@/features/reports/report-shell";
-import { statementDocumentHref, STATEMENT_KIND_LABELS } from "@/features/sales/statement";
+import { isStatementDebit, statementDocumentHref, STATEMENT_KIND_LABELS } from "@/features/sales/statement";
 import type { CustomerStatement } from "@/types/api/reports";
 
 export const metadata: Metadata = { title: "Customer statement" };
@@ -184,10 +184,10 @@ export default async function CustomerStatementPage({
                     </td>
                     <td className="hidden px-4 py-2.5 text-ink-600 md:table-cell">{entry.reference || "—"}</td>
                     <td className="px-4 py-2.5 text-right">
-                      {entry.kind === "invoice" ? <Money value={entry.debit} currency={currency} /> : null}
+                      {isStatementDebit(entry.kind) ? <Money value={entry.debit} currency={currency} /> : null}
                     </td>
                     <td className="px-4 py-2.5 text-right">
-                      {entry.kind === "invoice" ? null : <Money value={entry.credit} currency={currency} />}
+                      {isStatementDebit(entry.kind) ? null : <Money value={entry.credit} currency={currency} />}
                     </td>
                     <td className="px-4 py-2.5 text-right">
                       <Money value={entry.balance} currency={currency} />
@@ -220,7 +220,7 @@ export default async function CustomerStatementPage({
         </Card>
 
         <p className="text-xs text-ink-500">
-          Invoices are debits; payments received and issued credit notes are credits. Draft and void documents are
+          Invoices and refunds are debits; payments received and issued credit notes are credits. Draft and void documents are
           not shown. A negative balance is credit held for the customer.
         </p>
         <EngineNote generatedAt={reportTimestamp()} timeZone={session.timeZone} />

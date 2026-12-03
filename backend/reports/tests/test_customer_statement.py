@@ -22,6 +22,7 @@ from sales.models.payment import PaymentAllocation
 from sales.services.credit_notes import create_credit_note, issue_credit_note
 from sales.services.invoices import create_invoice, void_invoice
 from sales.services.payments import record_payment
+from sales.services.refunds import record_refund
 
 D = Decimal
 APRIL = datetime.date(2026, 4, 1)
@@ -79,7 +80,7 @@ class CustomerStatementTests(ReceivablesTestsBase):
                 ("payment", D("0"), D("250"), D("300")),
             ],
         )
-        self.assertEqual(result["totals"], {"invoiced": D("300"), "credited": D("50"), "received": D("250")})
+        self.assertEqual(result["totals"], {"invoiced": D("300"), "credited": D("50"), "received": D("250"), "refunded": D("0")})
         self.assertEqual(result["closing_balance"], D("300"))
         self.assertEqual(result["customer"]["display_name"], "Alpha Co")
 
@@ -112,6 +113,11 @@ class CustomerStatementTests(ReceivablesTestsBase):
             # Credits 120 against an 80 invoice: 40 of it exceeds the balance.
             excess_note = self._credit(third, "120", day(11))
             self._credit(first, "200", day(12))
+            # Pays 30 of the overpayment back: a debit on the statement, and 30 less credit held.
+            refund = record_refund(
+                organization=self.org, payment_id=overpayment.id, refund_date=day(13), amount=D("30"),
+                source_account=self.bank_account,
+            )
 
             statement = get_customer_statement(
                 organization=self.org, customer=self.customer_1, from_date=APRIL, to_date=day(30)
@@ -120,9 +126,12 @@ class CustomerStatementTests(ReceivablesTestsBase):
             unapplied = (
                 sum(a.amount for a in PaymentAllocation.objects.filter(payment=overpayment, invoice__isnull=True))
                 + excess_note.total - excess_note.amount_applied_to_invoice
+                - refund.amount
             )
 
-        self.assertEqual(unapplied, D("140"))
+        self.assertEqual(unapplied, D("110"))
+        self.assertEqual(statement["totals"]["refunded"], D("30"))
+        self.assertEqual(statement["entries"][-1]["kind"], "refund")
         self.assertEqual(balances[self.customer_1.id], D("500"))
         self.assertEqual(statement["closing_balance"], balances[self.customer_1.id] - unapplied)
 

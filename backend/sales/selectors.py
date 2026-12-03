@@ -63,6 +63,37 @@ def get_payment_unapplied_amount(*, payment) -> Decimal:
     return total or Decimal("0")
 
 
+def get_refunded_amount(*, credit_note=None, payment=None) -> Decimal:
+    """Sum of CustomerRefund amounts already paid out of this credit note's
+    or payment's credit - never a stored field (sales/CLAUDE.md)."""
+    from sales.models.refund import CustomerRefund
+
+    if (credit_note is None) == (payment is None):
+        raise ValueError("Pass exactly one of credit_note or payment.")
+    refunds = CustomerRefund.objects.filter(source_credit_note=credit_note) if credit_note is not None else (
+        CustomerRefund.objects.filter(source_payment=payment)
+    )
+    return refunds.aggregate(total=Sum("amount"))["total"] or Decimal("0")
+
+
+def get_credit_note_available_credit(*, credit_note) -> Decimal:
+    """Credit an ISSUED credit note still holds for the customer: the part that
+    did not reduce its invoice (``total - amount_applied_to_invoice``; all of it
+    for a standalone credit note) less what has already been refunded. Zero for
+    a draft or void credit note."""
+    from sales.models.credit_note import CreditNoteStatus
+
+    if credit_note.status != CreditNoteStatus.ISSUED:
+        return Decimal("0")
+    held = credit_note.total - credit_note.amount_applied_to_invoice
+    return held - get_refunded_amount(credit_note=credit_note)
+
+
+def get_payment_available_credit(*, payment) -> Decimal:
+    """Credit a payment still holds: its unapplied allocation less refunds."""
+    return get_payment_unapplied_amount(payment=payment) - get_refunded_amount(payment=payment)
+
+
 def get_outstanding_invoices(*, organization):
     """Invoices with a positive amount still due — SENT/PARTIALLY_PAID only
     (DRAFT has no financial effect yet, PAID/VOID have none left)."""

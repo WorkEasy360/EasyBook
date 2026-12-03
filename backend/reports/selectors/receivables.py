@@ -168,19 +168,20 @@ def get_sales_by_item(*, organization, from_date=None, to_date=None) -> list[dic
 STATEMENT_INVOICE = "invoice"
 STATEMENT_CREDIT_NOTE = "credit_note"
 STATEMENT_PAYMENT = "payment"
-# Same-day order on a statement: what was billed, then what reduced it.
-_STATEMENT_KIND_ORDER = {STATEMENT_INVOICE: 0, STATEMENT_CREDIT_NOTE: 1, STATEMENT_PAYMENT: 2}
+STATEMENT_REFUND = "refund"
+# Same-day order on a statement: what was billed, what reduced it, then credit paid back out.
+_STATEMENT_KIND_ORDER = {STATEMENT_INVOICE: 0, STATEMENT_CREDIT_NOTE: 1, STATEMENT_PAYMENT: 2, STATEMENT_REFUND: 3}
 
 
 def _statement_documents(*, organization, customer):
-    """The three document sets a customer statement is built from - each in its
+    """The document sets a customer statement is built from - each in its
     effective state today. Draft and void invoices and draft and void credit
     notes never appear (they have no financial effect, or it was reversed);
-    customer payments are append-only and always count, including any portion
-    held as unapplied credit."""
+    customer payments and refunds are append-only and always count."""
     from sales.models.credit_note import CreditNote, CreditNoteStatus
     from sales.models.invoice import Invoice, InvoiceStatus
     from sales.models.payment import CustomerPayment
+    from sales.models.refund import CustomerRefund
 
     invoices = Invoice.objects.filter(organization=organization, customer=customer).exclude(
         status__in=[InvoiceStatus.DRAFT, InvoiceStatus.VOID]
@@ -189,7 +190,8 @@ def _statement_documents(*, organization, customer):
         organization=organization, customer=customer, status=CreditNoteStatus.ISSUED
     )
     payments = CustomerPayment.objects.filter(organization=organization, customer=customer)
-    return invoices, credit_notes, payments
+    refunds = CustomerRefund.objects.filter(organization=organization, customer=customer)
+    return invoices, credit_notes, payments, refunds
 
 
 def _sum(queryset, field: str) -> Decimal:
@@ -199,8 +201,9 @@ def _sum(queryset, field: str) -> Decimal:
 def get_customer_statement(*, organization, customer, from_date, to_date) -> dict:
     """Statement of account for one customer over [from_date, to_date].
 
-    Debits are invoice totals (``invoice_date``); credits are issued credit
-    note totals (``credit_note_date``) and payment amounts (``payment_date``).
+    Debits are invoice totals (``invoice_date``) and refunds paid out of the
+    customer's credit (``refund_date``); credits are issued credit note totals
+    (``credit_note_date``) and payment amounts (``payment_date``).
     Opening balance = debits - credits dated before ``from_date``; each line
     carries the running balance; closing = opening + period debits - period
     credits. Every figure is a sum over the documents themselves - no stored
@@ -209,14 +212,16 @@ def get_customer_statement(*, organization, customer, from_date, to_date) -> dic
     Reconciliation (tests/test_customer_statement.py): with every document on
     or before ``to_date``, closing balance == the customer's AR balance
     (``get_customer_balances``, the sum of ``amount_due`` over outstanding
-    invoices) minus the customer's unapplied credit (payment overpayments and
-    the part of a credit note that exceeded its invoice's balance). It is
+    invoices) minus the credit still held for the customer (payment
+    overpayments and the part of a credit note that exceeded its invoice's
+    balance, less what was refunded). It is
     exactly that identity: amount_due = total - allocations - applied credit.
     """
-    invoices, credit_notes, payments = _statement_documents(organization=organization, customer=customer)
+    invoices, credit_notes, payments, refunds = _statement_documents(organization=organization, customer=customer)
 
     opening = (
         _sum(invoices.filter(invoice_date__lt=from_date), "total")
+        + _sum(refunds.filter(refund_date__lt=from_date), "amount")
         - _sum(credit_notes.filter(credit_note_date__lt=from_date), "total")
         - _sum(payments.filter(payment_date__lt=from_date), "amount")
     )
@@ -255,6 +260,17 @@ def get_customer_statement(*, organization, customer, from_date, to_date) -> dic
             "debit": ZERO,
             "credit": payment.amount,
         })
+    for refund in refunds.filter(refund_date__gte=from_date, refund_date__lte=to_date).order_by():
+        entries.append({
+            "date": refund.refund_date,
+            "kind": STATEMENT_REFUND,
+            "document_id": refund.id,
+            "number": refund.refund_number,
+            "reference": refund.reference,
+            "due_date": None,
+            "debit": refund.amount,
+            "credit": ZERO,
+        })
     entries.sort(key=lambda e: (e["date"], _STATEMENT_KIND_ORDER[e["kind"]], e["number"] or ""))
 
     balance = opening
@@ -262,7 +278,8 @@ def get_customer_statement(*, organization, customer, from_date, to_date) -> dic
         balance = balance + entry["debit"] - entry["credit"]
         entry["balance"] = balance
 
-    invoiced = sum((e["debit"] for e in entries), ZERO)
+    invoiced = sum((e["debit"] for e in entries if e["kind"] == STATEMENT_INVOICE), ZERO)
+    refunded = sum((e["debit"] for e in entries if e["kind"] == STATEMENT_REFUND), ZERO)
     credited = sum((e["credit"] for e in entries if e["kind"] == STATEMENT_CREDIT_NOTE), ZERO)
     received = sum((e["credit"] for e in entries if e["kind"] == STATEMENT_PAYMENT), ZERO)
     return {
@@ -279,6 +296,6 @@ def get_customer_statement(*, organization, customer, from_date, to_date) -> dic
         "period": {"from_date": from_date, "to_date": to_date},
         "opening_balance": opening,
         "entries": entries,
-        "totals": {"invoiced": invoiced, "credited": credited, "received": received},
+        "totals": {"invoiced": invoiced, "credited": credited, "received": received, "refunded": refunded},
         "closing_balance": balance,
     }

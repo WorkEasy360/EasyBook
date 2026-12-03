@@ -200,6 +200,8 @@ class RawSQLRLSTests(TransactionTestCase):
             self.assertEqual(cursor.fetchall(), [])
             cursor.execute("SELECT id FROM sales_recurringinvoicetemplateline")
             self.assertEqual(cursor.fetchall(), [])
+            cursor.execute("SELECT id FROM sales_customerrefund")
+            self.assertEqual(cursor.fetchall(), [])
 
     def test_rls_direct_sql_scoped_to_org_a_cannot_see_org_b(self):
         with tenant_context(organization_id=self.org_a.id):

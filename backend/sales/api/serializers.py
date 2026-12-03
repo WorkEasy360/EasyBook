@@ -14,6 +14,7 @@ from sales.models.invoice import Invoice, InvoiceLine
 from sales.models.payment import CustomerPayment, PaymentAllocation
 from sales.models.quote import Quote, QuoteLine
 from sales.models.recurring_invoice import RecurringInvoiceTemplate, RecurringInvoiceTemplateLine
+from sales.models.refund import CustomerRefund
 from sales.models.sales_order import SalesOrder, SalesOrderLine
 from sales.services.credit_notes import create_credit_note, replace_credit_note_lines
 from sales.services.customers import create_customer, update_customer
@@ -22,6 +23,7 @@ from sales.services.invoices import convert_quote_to_invoice, create_invoice, re
 from sales.services.payments import record_payment
 from sales.services.quotes import create_quote, replace_quote_lines
 from sales.services.recurring_invoices import create_recurring_template, update_recurring_template
+from sales.services.refunds import record_refund
 from sales.services.sales_orders import convert_quote_to_sales_order, create_sales_order, replace_order_lines
 
 
@@ -496,6 +498,20 @@ class CustomerPaymentSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "payment_number", "allocations", "created_at", "updated_at"]
 
 
+class CustomerPaymentDetailSerializer(CustomerPaymentSerializer):
+    """Detail only: ``available_credit`` costs two queries per payment, so list views do not carry it."""
+
+    available_credit = serializers.SerializerMethodField()
+
+    class Meta(CustomerPaymentSerializer.Meta):
+        fields = [*CustomerPaymentSerializer.Meta.fields, "available_credit"]
+
+    def get_available_credit(self, payment) -> str:
+        from sales.selectors import get_payment_available_credit
+
+        return str(get_payment_available_credit(payment=payment))
+
+
 class CustomerPaymentCreateSerializer(serializers.Serializer):
     customer_id = serializers.UUIDField()
     payment_date = serializers.DateField()
@@ -611,6 +627,20 @@ class CreditNoteSerializer(serializers.ModelSerializer):
             "id", "credit_note_number", "status", "subtotal", "discount_total", "tax_total", "total",
             "issued_by", "issued_at", "voided_by", "voided_at", "lines", "created_at", "updated_at",
         ]
+
+
+class CreditNoteDetailSerializer(CreditNoteSerializer):
+    """Detail only, for the same reason as CustomerPaymentDetailSerializer."""
+
+    available_credit = serializers.SerializerMethodField()
+
+    class Meta(CreditNoteSerializer.Meta):
+        fields = [*CreditNoteSerializer.Meta.fields, "available_credit"]
+
+    def get_available_credit(self, credit_note) -> str:
+        from sales.selectors import get_credit_note_available_credit
+
+        return str(get_credit_note_available_credit(credit_note=credit_note))
 
 
 class CreditNoteCreateSerializer(serializers.Serializer):
@@ -767,4 +797,38 @@ class RecurringInvoiceTemplateUpdateSerializer(serializers.Serializer):
             lines = _resolve_recurring_lines(lines)
         return update_recurring_template(
             template=self.context["template"], lines=lines, actor=request.user, **data
+        )
+
+
+class CustomerRefundSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CustomerRefund
+        fields = [
+            "id", "customer", "refund_number", "refund_date", "amount", "currency", "payment_method", "reference",
+            "source_credit_note", "source_payment", "source_account", "credit_account", "notes",
+            "created_at", "updated_at",
+        ]
+        read_only_fields = fields
+
+
+class CustomerRefundCreateSerializer(serializers.Serializer):
+    """Exactly one of ``credit_note_id`` / ``payment_id``. The customer, currency and the liability
+    debited all come from that source - the caller names only where the money leaves from."""
+
+    credit_note_id = serializers.UUIDField(required=False, allow_null=True, default=None)
+    payment_id = serializers.UUIDField(required=False, allow_null=True, default=None)
+    refund_date = serializers.DateField()
+    amount = serializers.DecimalField(max_digits=18, decimal_places=2)
+    source_account_id = serializers.UUIDField()
+    payment_method = serializers.ChoiceField(
+        choices=["cash", "bank_transfer", "cheque", "card", "upi", "other"], required=False, default="other"
+    )
+    reference = serializers.CharField(required=False, allow_blank=True, default="")
+    notes = serializers.CharField(required=False, allow_blank=True, default="")
+
+    def create(self, validated_data):
+        request = self.context["request"]
+        source_account = _get_or_404(Account, validated_data.pop("source_account_id"), "Account")
+        return record_refund(
+            organization=request.organization, source_account=source_account, actor=request.user, **validated_data
         )

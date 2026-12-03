@@ -11,6 +11,8 @@ import { PrintButton } from "@/components/ui/print-button";
 import { CREDIT_NOTE_REASON_LABELS, CREDIT_NOTE_STATUS, INVOICE_STATUS, StatusBadge } from "@/components/ui/status-badge";
 import { ErrorState, ForbiddenState } from "@/components/ui/states";
 import { DocumentAction } from "@/features/shared/document-action";
+import { RefundsSection } from "@/features/sales/refunds-section";
+import { money } from "@/lib/money";
 import { DocumentTotalsCard, PartyCard, PricedLinesTable } from "@/features/documents/document-view";
 import { serverApi, tryServer } from "@/lib/api/server";
 import { accountLabel, recordsById } from "@/lib/api/lookups";
@@ -21,7 +23,7 @@ import { formatDate, formatDateTime } from "@/lib/datetime";
 import type { Account } from "@/types/api/accounting";
 import type { Item } from "@/types/api/items";
 import type { Warehouse } from "@/types/api/inventory";
-import type { CreditNote, CreditNoteLine, Customer, Invoice } from "@/types/api/sales";
+import type { CreditNote, CreditNoteLine, Customer, CustomerRefund, Invoice } from "@/types/api/sales";
 
 export const metadata: Metadata = { title: "Credit note" };
 
@@ -56,7 +58,8 @@ export default async function CreditNoteDetailPage({ params }: { params: Promise
   const isDraft = note.status === "draft";
   const restocked = note.lines.filter((line) => line.restock);
 
-  const [customer, items, accounts, warehouse, invoice] = await Promise.all([
+  const isIssued = note.status === "issued";
+  const [customer, items, accounts, warehouse, invoice, refunds] = await Promise.all([
     roleHasPermission(role, PERMISSIONS.VIEW_CUSTOMERS)
       ? tryServer(() => serverApi.get<Customer>(`sales/customers/${note.customer}`))
       : Promise.resolve(null),
@@ -74,7 +77,14 @@ export default async function CreditNoteDetailPage({ params }: { params: Promise
     note.source_invoice && roleHasPermission(role, PERMISSIONS.VIEW_INVOICES)
       ? tryServer(() => serverApi.get<Invoice>(`sales/invoices/${note.source_invoice}`))
       : Promise.resolve(null),
+    isIssued && roleHasPermission(role, PERMISSIONS.VIEW_PAYMENTS)
+      ? tryServer(() => serverApi.list<CustomerRefund>("sales/refunds", { query: { credit_note: note.id, page_size: 50 } }))
+      : Promise.resolve(null),
   ]);
+  const available = note.available_credit ?? "0";
+  const canRefund = roleHasPermission(role, PERMISSIONS.REFUND_CUSTOMER_CREDIT) && money(available).gt(0);
+  // A refunded credit note cannot be voided (credit_note_refunded): its credit has been paid out.
+  const refunded = refunds?.ok === true && refunds.data.count > 0;
 
   const title = note.credit_note_number || "Draft credit note";
   const customerName = customer?.ok ? customer.data.display_name : null;
@@ -113,7 +123,10 @@ export default async function CreditNoteDetailPage({ params }: { params: Promise
           <>
             <PrintButton />
             {canIssue && isDraft ? <LinkButton href={`/sales/credit-notes/${note.id}/edit`}>Edit</LinkButton> : null}
-            {canIssue && note.status === "issued" ? (
+            {canRefund ? (
+              <LinkButton href={`/sales/refunds/new?credit_note=${note.id}`}>Refund credit</LinkButton>
+            ) : null}
+            {canIssue && isIssued && !refunded ? (
               <DocumentAction
                 resource="sales/credit-notes"
                 id={note.id}
@@ -251,6 +264,24 @@ export default async function CreditNoteDetailPage({ params }: { params: Promise
                 </CardBody>
               </Card>
             ) : null}
+            {isIssued ? (
+              <Card>
+                <CardHeader title="Customer credit" />
+                <CardBody>
+                  <DetailList
+                    items={[
+                      {
+                        label: "Still held for the customer",
+                        value: <Money value={available} currency={note.currency} strong />,
+                      },
+                    ]}
+                  />
+                  <p className="mt-2 text-xs text-ink-500">
+                    The part of this credit note not applied to an invoice, less refunds. It can be refunded.
+                  </p>
+                </CardBody>
+              </Card>
+            ) : null}
             {invoice?.ok && !isDraft ? (
               <Card>
                 <CardHeader title="Source invoice now" />
@@ -273,6 +304,14 @@ export default async function CreditNoteDetailPage({ params }: { params: Promise
             />
           </div>
         </div>
+
+        {refunds ? (
+          <RefundsSection
+            result={refunds}
+            documentNumber={title}
+            listHref={`/sales/refunds?customer=${note.customer}`}
+          />
+        ) : null}
       </PageBody>
     </>
   );

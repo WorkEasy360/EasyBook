@@ -10,6 +10,7 @@ from sales.models.recurring_invoice import (
     RecurringInvoiceTemplate,
     RecurringInvoiceTemplateLine,
 )
+from sales.models.refund import CustomerRefund
 from sales.models.sales_order import SalesOrder, SalesOrderLine, SalesOrderStatus
 
 __all__ = [
@@ -19,6 +20,7 @@ __all__ = [
     "CreditNoteStatus",
     "Customer",
     "CustomerPayment",
+    "CustomerRefund",
     "DeliveryChallan",
     "DeliveryChallanLine",
     "DeliveryChallanStatus",

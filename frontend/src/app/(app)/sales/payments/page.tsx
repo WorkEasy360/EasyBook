@@ -98,11 +98,14 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         title="Payments received"
         description="Recording a payment posts it to the ledger immediately and settles the invoices it is applied to."
         actions={
-          canRecord ? (
-            <LinkButton href={newHref} variant="primary">
-              Record payment
-            </LinkButton>
-          ) : null
+          <>
+            <LinkButton href="/sales/refunds">Refunds</LinkButton>
+            {canRecord ? (
+              <LinkButton href={newHref} variant="primary">
+                Record payment
+              </LinkButton>
+            ) : null}
+          </>
         }
       />
       <PageBody>
